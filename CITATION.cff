@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+title: "scry: Zero-Data 3D Tensor-Geometry Weight Scanner for Language Models"
+message: "If you use scry in your research, please cite this repository and the companion preprint."
+type: software
+authors:
+  - name: "RogueWeights"
+    email: "ROGUEWEIGHTS@tutamail.com"
+repository-code: "https://github.com/ROGUEWEIGHTS/scry"
+url: "https://rogueweights.com"
+license: MIT
+version: "0.1.0"
+date-released: "2026-12-25"
+keywords:
+  - mechanistic-interpretability
+  - tensor-geometry
+  - weight-analysis
+  - kv-cache
+  - quantization

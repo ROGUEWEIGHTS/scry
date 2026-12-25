@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "scry"
+version = "0.1.0"
+description = "Zero-data 3D tensor-geometry weight scanner and circuit diagnostics for language models."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "RogueWeights", email = "ROGUEWEIGHTS@tutamail.com" }]
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+]
+
+[project.optional-dependencies]
+mlx = ["mlx", "mlx-lm"]
+hf = ["safetensors", "tokenizers"]
+
+[project.scripts]
+scry = "scry.cli:main"
+scry-track = "scry.track_subspace:main"
+scry-hybrid = "scry.scan_hybrid:main"
+scry-routing = "scry.scan_routing:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+scry = ["checkpoint_view.html"]

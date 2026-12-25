@@ -1,0 +1,69 @@
+<!-- Embedded checkpoint report and browser DOM provide a local timeline explorer. -->
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Checkpoint differences · X-ray</title>
+<style>
+body{margin:3vh auto;padding:0 4vw;max-width:1180px;color:#16313a;background:#fafaf6;font:16px/1.5 system-ui}
+h1{letter-spacing:-.04em;margin:.3rem 0} small{color:#126258;letter-spacing:.14em;font-weight:700}
+label{display:inline-grid;margin:0 1em .6em 0;font-size:.85em}
+input,select{font:inherit;background:white;padding:.45em;border:1px solid #abbab4;border-radius:5px}
+main{max-height:64vh;overflow:auto}
+table{width:100%;border-spacing:3px;text-align:right;font:14px ui-monospace,monospace}
+th,td{padding:.64em;min-width:6em;white-space:nowrap;border-radius:3px}
+th{background:#edf0ea;position:sticky;font:600 14px system-ui}
+tbody th{text-align:left;left:0}thead th{top:0;z-index:1;color:white;background:#16313a}
+thead th:first-child{left:0;z-index:2;text-align:left}
+p,details{font-size:.91em}summary{cursor:pointer}li{overflow-wrap:anywhere}
+</style>
+<small>X-RAY &nbsp; / &nbsp; CHECKPOINTS</small>
+<h1>Checkpoint differences</h1>
+<p id="scope"></p>
+<label>Components<select id="group"><option>Overview</option><option>Heads</option><option>All</option></select></label>
+<label>Display<select id="mode"><option value="values">Measurement</option>
+<option value="delta_previous">Change from previous</option><option value="delta_first">Change from first</option></select></label>
+<label>Filter structure rows<input id="filter" type="search" placeholder="e.g. L2 or OV"></label>
+<p>Teal is positive, orange negative. Color scales to each row’s largest absolute value. A dash means unavailable.</p>
+<main><table><thead><tr id="labels"><th>Measurement</th></tr></thead><tbody id="rows"></tbody></table></main>
+<details><summary>Methods and checkpoint paths</summary>
+<p id="methods">Bus measures overlap of earlier OV writes with later QK query directions. Write overlap compares OV with synthetic MLP responses. Both use an isotropic reference of 1. Effective rank measures sampled energy spread. RMS measures sketch magnitude. Cosines compare signed sketches at fixed component IDs. Neither overlap nor change establishes causal use.</p>
+<ol id="paths"></ol></details>
+<script>
+const report = /*DATA*/;
+const get = id => document.getElementById(id);
+function add(parent, tag, text){
+  const el=document.createElement(tag);
+  el.textContent=text;
+  parent.append(el);
+  return el;
+}
+get("scope").textContent=report.scope+(report.probes?" "+report.probes+" probes · seed "+report.seed:"");
+if(report.source==="exp4_audits") get("filter").placeholder="e.g. composition";
+if(report.source==="exp4_audits") get("methods").textContent="Accuracy uses the training log evaluation. Panel accuracy uses the final 20 paired cases per panel. Loss measures the effect of zeroing each component or swapping a rank-four write projection between paired examples. Alignment uses the top four O and K directions relative to isotropy. Neuron cosines track the per-neuron product of gate, up and down norms.";
+for(const point of report.checkpoints){
+  add(get("labels"),"th",point.label);
+  add(get("paths"),"li",point.label+" · "+(point.audit||point.path));
+}
+function draw(){
+  const body=get("rows"), group=get("group").value, mode=get("mode").value;
+  body.replaceChildren();
+  const entries=Object.entries(report.series);
+  const priority=name=>/^(Panel accuracy|Accuracy) /.test(name) ? 0 : / H\d+ /.test(name) ? 2 : 1;
+  entries.sort(([a],[b])=>priority(a)-priority(b));
+  for(const [name,row] of entries){
+    if(priority(name)!==0 && group!=="All" && (group==="Heads")!==(priority(name)===2)) continue;
+    if(priority(name)!==0 && !name.toLowerCase().includes(get("filter").value.toLowerCase())) continue;
+    const tr=add(body,"tr","");
+    add(tr,"th",name);
+    const values=row[mode], scale=Math.max(...values.map(Math.abs))||1;
+    for(const v of values){
+      const cell=add(tr,"td",v==null?"—":v!==0 && Math.abs(v)<.0001 ? v.toExponential(2) : v.toFixed(4));
+      if(v==null) continue;
+      cell.title=String(v);
+      cell.style.background="rgba("+(v<0?"233,134,66":"38,177,154")+","+(.05+.58*Math.abs(v)/scale)+")";
+    }
+  }
+  if(!body.children.length) add(add(body,"tr",""),"td","No matching rows");
+}
+for(const id of ["group","filter","mode"]) get(id).oninput=draw;
+draw();
+</script></html>
