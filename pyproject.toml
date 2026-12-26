@@ -18,7 +18,7 @@ dependencies = [
 
 [project.optional-dependencies]
 mlx = ["mlx", "mlx-lm"]
-hf = ["tokenizers"]
+hf = ["tokenizers>=0.19,<1.0"]
 
 [project.scripts]
 scry = "scry.cli:main"
