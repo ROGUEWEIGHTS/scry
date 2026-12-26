@@ -22,19 +22,32 @@ from .gauge_invariants import (
 )
 from .metrics import ScalingOptions, analyze_3way_tensor, hosvd_core
 from .mlp_gauge import canonical_balanced_gated_mlp
+from .modern_routing import (
+    analyze_attn_gate,
+    analyze_block_attn_res,
+    analyze_value_residual_layer,
+    discover_checkpoint_layout,
+    summarize_value_residual,
+)
+from .norm_fold import fold_attn_norms
 from .xray_core import analyze_layer_qo, build_kv_budget_mask, scan_bus_coupling
 
 __all__ = [
     "__version__",
     "ScalingOptions",
     "analyze_3way_tensor",
+    "analyze_attn_gate",
+    "analyze_block_attn_res",
     "analyze_composite_bilinear",
     "analyze_layer_qo",
     "analyze_mlp_layer",
+    "analyze_value_residual_layer",
     "build_kv_budget_mask",
     "canonical_balanced_gated_mlp",
     "composite_kv_scores",
+    "discover_checkpoint_layout",
     "extract_team_subspace",
+    "fold_attn_norms",
     "gqa_group_balance",
     "head_core_retention",
     "hosvd_core",
@@ -44,4 +57,5 @@ __all__ = [
     "qk_factors_from_weights",
     "scan_bus_coupling",
     "static_cliff_team",
+    "summarize_value_residual",
 ]

@@ -11,6 +11,7 @@ Zero-data 3D tensor-geometry weight scanner and circuit diagnostics for language
 - **Depth reuse, conjugacy & functional equivalence** (`--reuse-only`, `--conjugacy`, `--functional`) — lag-zero QK/OV depth similarity, compact $O(r)$ conjugacy, and paired operator probes.
 - **Checkpoint diffs, LoRA diffs & activation conditioning** (`--checkpoints`, `scry.lora_diff`, `scry.act_condition`) — weight-space timelines, virtual-LoRA diffs, and prose-manifold conditioning.
 - **Hybrid & looped checkpoints** (`scry-hybrid`, `--loop`) — Gated DeltaNet, sparse indexers, and looped-model static scans (see [docs/CHECKPOINTS.md](docs/CHECKPOINTS.md) and [docs/LOOPS.md](docs/LOOPS.md)).
+- **Modern routing & custom layouts** (`--fold-attn-norms`, auto-detected in `scry`) — safetensors header layout discovery, attention pre/post/QK norm folding, Value-Residual (`v_lambda` / `V0 → O_L`) copy/suppression scanning, head-wise attention gates (`g_proj`), and Block AttnRes query geometry.
 
 ## Install (editable)
 

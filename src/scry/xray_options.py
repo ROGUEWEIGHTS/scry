@@ -43,6 +43,7 @@ def parse_args():
     scan("--compare", action="store_true", help="Also compute compact OV/QK teams, push-pull signs, and QK effective rank")
     scan("--unit-composites", action="store_true", help="Use gauge-invariant unit-Frobenius OV/QK (removes GQA W_V norm bias; implies --compare)")
     scan("--include-mlp", action="store_true", help="Include gauge-invariant canonical balanced MLP descriptors per layer")
+    scan("--fold-attn-norms", action="store_true", help="Fold pre/post attention RMSNorm and Q/K norms onto attention projections")
     scan("--max-iter", type=int, default=ScalingOptions().max_iter)
     scan("--tol", type=float, default=ScalingOptions().tol)
     scan("--require-converged", action="store_true", help="Abort before ranking any unfinished scan")

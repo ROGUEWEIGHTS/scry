@@ -1,4 +1,6 @@
-# Pure config and tensor layout checks for the X-ray projection loader.
+# Depends on: diagnostics.py, circuit_extras.py (lazy, only for fused QKV/MLP).
+# Provides: pure config checks, tensor shape checks, and dependency-injected projection loaders.
+
 
 def is_qwen4_moe(cfg, text):
     """Recognize the verified nested Qwen4 layout before any shard reads."""
@@ -45,3 +47,31 @@ def qwen4_scope():
         "edges": "candidate overlaps between projection spaces",
         "kv_budget": "hypothetical attention-group allocation only",
     }
+
+
+def projection_loaders(model_dir, meta, load_tensor_fn):
+    """Build (load_attn, load_mlp) callbacks using an injected tensor loader function."""
+    attn_sub = meta.get("attn_subpath", "self_attn")
+    mlp_sub = meta.get("mlp_subpath", "mlp")
+
+    def load(layer, projection):
+        prefix = f"{meta['layer_prefix']}.{layer}.{attn_sub}."
+        if meta.get("fused_qkv") and projection != "o_proj":
+            from .diagnostics import split_qkv
+            weights = load_tensor_fn(model_dir, prefix + "qkv_proj.weight")
+            return split_qkv(weights, meta)[projection].copy()
+        key = prefix + projection + ".weight"
+        return check_projection(load_tensor_fn(model_dir, key), key, projection, meta)
+
+    def load_mlp(layer):
+        from .circuit_extras import split_gate_up
+        prefix = f"{meta['layer_prefix']}.{layer}.{mlp_sub}."
+        if meta.get("fused_gate_up"):
+            w_gate, w_up = split_gate_up(load_tensor_fn(model_dir, prefix + "gate_up_proj.weight"))
+        else:
+            w_gate = load_tensor_fn(model_dir, prefix + "gate_proj.weight")
+            w_up = load_tensor_fn(model_dir, prefix + "up_proj.weight")
+        w_down = load_tensor_fn(model_dir, prefix + "down_proj.weight")
+        return w_gate, w_up, w_down
+
+    return load, load_mlp

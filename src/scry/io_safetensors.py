@@ -17,6 +17,18 @@ def _read_header(path: Path) -> tuple[dict, int]:
     return header, 8 + header_len
 
 
+def list_tensor_keys(model_dir: Path) -> set[str]:
+    """Return tensor keys from index or single safetensors header without reading tensor bytes."""
+    idx_path = model_dir / "model.safetensors.index.json"
+    if idx_path.exists():
+        return set(json.loads(idx_path.read_text()).get("weight_map", {}).keys())
+    single = model_dir / "model.safetensors"
+    if single.exists():
+        header, _ = _read_header(single)
+        return {k for k in header.keys() if k != "__metadata__"}
+    return set()
+
+
 def resolve_shard(model_dir: Path, key: str) -> Path:
     """Resolve which safetensors shard holds `key`."""
     idx_path = model_dir / "model.safetensors.index.json"

@@ -12,8 +12,10 @@ import time
 import numpy as np
 
 
-from .attention_layout import check_projection, is_qwen4_moe, qwen4_scope  # noqa: E402
-from .io_safetensors import load_tensor_f32  # noqa: E402
+from .attention_layout import is_qwen4_moe, projection_loaders as _projection_loaders, qwen4_scope  # noqa: E402
+from .io_safetensors import list_tensor_keys, load_tensor_f32  # noqa: E402
+from .modern_routing import attach_modern_routing_summary, discover_checkpoint_layout, make_routing_loaders  # noqa: E402
+from .norm_fold import effective_norm_scale, make_checkpoint_attn_norm_loader, make_checkpoint_norm_loader  # noqa: E402
 from .xray_core import ScalingOptions, build_kv_budget_mask  # noqa: E402
 from .depth_reuse import compare_depths, compare_depths_conjugacy, conjugacy_fingerprint, fingerprint, probes, summary
 from .scan_layers import query_weights, scan_edges, scan_layer  # noqa: E402
@@ -54,7 +56,7 @@ def parse_model_config(model_dir: Path) -> dict:
             and rope.get("rope_type") == "default" and set(rope) <= {"rope_type", "rope_theta"}):
         theta = rope.get("rope_theta", theta)
         rope = None
-    return {
+    meta = {
         "model_type": cfg.get("model_type", "unknown"),
         "num_layers": n_layers,
         "full_attention_layers": full_layers,
@@ -63,6 +65,8 @@ def parse_model_config(model_dir: Path) -> dict:
         "d_model": d_model,
         "head_dim": head_dim,
         "layer_prefix": prefix,
+        "attn_subpath": "self_attn",
+        "mlp_subpath": "mlp",
         "no_rope_layer_interval": int(nope_interval) if nope_interval else None,
         "split_gated_q": gated_q,
         "fused_qkv": tcfg.get("model_type") == "phi3",
@@ -72,31 +76,12 @@ def parse_model_config(model_dir: Path) -> dict:
         "custom_rope": bool(qwen4 or tcfg.get("rope_scaling") or rope
                             or tcfg.get("partial_rotary_factor", 1) not in (None, 1)),
     }
+    meta.update(discover_checkpoint_layout(list_tensor_keys(model_dir), cfg))
+    return meta
 
 
 def projection_loaders(model_dir, meta):
-    """Share checkpoint layouts between X-ray and subspace tracking."""
-    def load(layer, projection):
-        prefix = f"{meta['layer_prefix']}.{layer}.self_attn."
-        if meta.get("fused_qkv") and projection != "o_proj":
-            from .diagnostics import split_qkv
-            weights = load_tensor_f32(model_dir, prefix+"qkv_proj.weight")
-            return split_qkv(weights, meta)[projection].copy()
-        key = prefix + projection + ".weight"
-        return check_projection(load_tensor_f32(model_dir, key), key, projection, meta)
-
-    def load_mlp(layer):
-        from .circuit_extras import split_gate_up
-        prefix = f"{meta['layer_prefix']}.{layer}.mlp."
-        if meta.get("fused_gate_up"):
-            w_gate, w_up = split_gate_up(load_tensor_f32(model_dir, prefix + "gate_up_proj.weight"))
-        else:
-            w_gate = load_tensor_f32(model_dir, prefix + "gate_proj.weight")
-            w_up = load_tensor_f32(model_dir, prefix + "up_proj.weight")
-        w_down = load_tensor_f32(model_dir, prefix + "down_proj.weight")
-        return w_gate, w_up, w_down
-
-    return load, load_mlp
+    return _projection_loaders(model_dir, meta, load_tensor_fn=load_tensor_f32)
 
 
 def _retain_basis(bases, best, row, basis, layers, count, rank):
@@ -125,6 +110,7 @@ def run_xray(
     compare: bool = False,
     unit_composites: bool = False,
     include_mlp: bool = False,
+    fold_attn_norms: bool = False,
     all_edges: bool = False,
     min_cliff_ratio: float = 1.0,
     min_team_size: int = 3,
@@ -169,10 +155,16 @@ def run_xray(
         raise ValueError("Minimum team size must be a positive integer")
 
     load, load_mlp = projection_loaders(model_dir, meta)
-    load_mlp_norms = None
-    if include_mlp:
-        from .norm_fold import make_checkpoint_norm_loader
-        load_mlp_norms = make_checkpoint_norm_loader(load_tensor_f32, model_dir, meta)
+    load_mlp_norms = make_checkpoint_norm_loader(load_tensor_f32, model_dir, meta) if include_mlp else None
+    load_attn_norms = make_checkpoint_attn_norm_loader(load_tensor_f32, model_dir, meta) if fold_attn_norms else None
+    rloaders = make_routing_loaders(load_tensor_f32, model_dir, meta)
+    v0 = None
+    if rloaders["load_v_lambda"] is not None and 0 in layers:
+        v0 = load(0, "v_proj")
+        if fold_attn_norms and load_attn_norms is not None:
+            an0 = load_attn_norms(0)
+            if an0["pre_norm"] is not None:
+                v0 = v0.astype(np.float64) * effective_norm_scale(an0["pre_norm"], gemma_unit_offset=an0["gemma_unit_offset"])[None, :]
 
     capture = None
     if reuse or reuse_only:
@@ -217,7 +209,10 @@ def run_xray(
                                  min_team_size=min_team_size, solver=solver,
                                  unit_composites=unit_composites,
                                  load_mlp=(load_mlp if include_mlp else None),
-                                 load_mlp_norms=load_mlp_norms, capture=capture)
+                                 load_mlp_norms=load_mlp_norms, capture=capture,
+                                 fold_attn=fold_attn_norms, load_attn_norms=load_attn_norms,
+                                 v0=v0, load_v_lambda=rloaders["load_v_lambda"],
+                                 load_attn_gate=rloaders["load_attn_gate"])
         if require_converged and row["unfinished_solves"]:
             raise RuntimeError(f"L{layer} unfinished solves: {row['unfinished_solves']}")
         rows.append(row)
@@ -255,13 +250,14 @@ def run_xray(
     provisional = kv_mask["provisional_layers"]
     bus_map, tested = scan_edges(load, layers, sources, subspaces, meta, subspace_k, all_edges)
     report = _summary(top_writers, top_receivers, kv_mask, budget, policy, rows=rows, compare=compare, include_mlp=include_mlp)
+    attach_modern_routing_summary(report, rows, load_tensor_f32, model_dir, list_tensor_keys(model_dir))
     if reuse:
         report['reuse'] = reuse_report()
     report.update(
         model_dir=str(model_dir), config=meta, elapsed_sec=round(time.time()-t0, 2), layers=rows,
         cross_layer_buses=bus_map,
         scan={"compare": compare, "unit_composites": unit_composites, "include_mlp": include_mlp,
-              "source_rank": source_rank, "pullback_rank": subspace_k,
+              "fold_attn_norms": fold_attn_norms, "source_rank": source_rank, "pullback_rank": subspace_k,
               "solver": vars(solver).copy(), "require_converged": require_converged,
               "all_converged": all(not r["unfinished_solves"] for r in rows),
               "provisional_by_projection": {
@@ -374,7 +370,8 @@ def main() -> None:
     report = run_xray(args.model_dir, args.budget, args.policy, args.top_bus_sources, args.pullback_rank,
                       solver=ScalingOptions(args.max_iter, args.tol), require_converged=args.require_converged,
                       source_rank=args.source_rank, compare=compare, unit_composites=unit_comp,
-                      include_mlp=args.include_mlp, all_edges=args.all_edges,
+                      include_mlp=args.include_mlp, fold_attn_norms=args.fold_attn_norms,
+                      all_edges=args.all_edges,
                       min_cliff_ratio=args.min_cliff_ratio, min_team_size=args.min_team_size,
                       reuse=args.reuse, reuse_only=args.reuse_only,
                       reuse_threshold=0.7 if args.reuse_threshold is None else args.reuse_threshold,

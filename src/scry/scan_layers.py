@@ -4,6 +4,8 @@ import sys
 
 from .circuit_extras import analyze_mlp_layer, gqa_group_balance, ov_spectrum_sign, qk_effective_rank_groups
 from .diagnostics import compare_teams, position_profile, prepare_readers, team_evidence
+from .modern_routing import analyze_attn_gate, analyze_value_residual_layer
+from .norm_fold import attn_norm_summary, fold_attn_norms
 from .xray_core import ScalingOptions, analyze_layer_qo, scan_bus_coupling, static_cliff_team
 
 
@@ -41,13 +43,28 @@ def query_weights(weight, meta):
 
 def scan_layer(load, layer, meta, seed, source_rank, rank, compare, min_ratio, lags=(), theta=None,
                min_team_size=3, solver=ScalingOptions(), *, unit_composites=False, load_mlp=None,
-               load_mlp_norms=None, capture=None):
+               load_mlp_norms=None, capture=None, fold_attn=False, load_attn_norms=None,
+               v0=None, load_v_lambda=None, load_attn_gate=None):
     wo = load(layer, "o_proj")
     q = query_weights(load(layer, "q_proj"), meta)
     h, g = meta["n_heads"], meta["n_kv_heads"]
+    k = v = None
+    attn_norms_info = None
+    if fold_attn and load_attn_norms is not None:
+        anorms = load_attn_norms(layer)
+        k, v = load(layer, "k_proj"), load(layer, "v_proj")
+        q, k, v, wo = fold_attn_norms(
+            q, k, v, wo, h, g,
+            pre_norm=anorms["pre_norm"], post_norm=anorms["post_norm"],
+            q_norm=anorms["q_norm"], k_norm=anorms["k_norm"],
+            gemma_unit_offset=anorms["gemma_unit_offset"],
+        )
+        attn_norms_info = {**attn_norm_summary(anorms), "folded": True}
     row, basis = analyze_layer_qo(wo, q, n_heads=h, n_kv_heads=g, subspace_k=source_rank,
                                   seed=seed, min_team_size=min_team_size, solver=solver)
     row.update(layer=layer, seed=seed)
+    if attn_norms_info is not None:
+        row["attn_norms"] = attn_norms_info
     interval = meta["no_rope_layer_interval"]
     mask = meta.get("no_rope_layers")
     no_position = mask[layer] == 0 if mask is not None else bool(interval and (layer+1) % interval == 0)
@@ -60,20 +77,33 @@ def scan_layer(load, layer, meta, seed, source_rank, rank, compare, min_ratio, l
     row["query"] = {"cliff_team_heads": query, "cliff_ratio": ratio,
                     "evidence": team_evidence(query, ratio, h, g, min_ratio)}
     if compare or lags or capture is not None:
-        k = load(layer, "k_proj")
+        if k is None:
+            k = load(layer, "k_proj")
         if lags:
             # NoPE takes precedence over the configured rotary base.
             row["position_profile"] = position_profile(q, k, h, g, lags, None if no_position else theta)
         if compare or capture is not None:
-            v = load(layer, "v_proj")
+            if v is None:
+                v = load(layer, "v_proj")
             if capture is not None:
                 capture(layer, q, k, v, wo)
         if compare:
             _composites(row, wo, q, k, v, seed, min_ratio, min_team_size,
                         solver, unit_composites=unit_composites)
         del k
-        if compare or capture is not None:
+        if v is not None:
             del v
+    if load_v_lambda is not None and v0 is not None:
+        v_lam = load_v_lambda(layer)
+        if v_lam is not None:
+            row["value_residual"] = analyze_value_residual_layer(
+                v0, wo, v_lam, h, g, seed=seed, compare=compare, unit_composites=unit_composites,
+                min_ratio=min_ratio, min_team_size=min_team_size, solver=solver,
+            )
+    if load_attn_gate is not None:
+        g_w = load_attn_gate(layer)
+        if g_w is not None:
+            row["attn_gate"] = analyze_attn_gate(g_w, h, w_q=q)
     if load_mlp is not None:
         w_gate, w_up, w_down = load_mlp(layer)
         norm_kw = load_mlp_norms(layer) if load_mlp_norms is not None else {}
@@ -81,6 +111,8 @@ def scan_layer(load, layer, meta, seed, source_rank, rank, compare, min_ratio, l
     fits = dict(row["scaling"])
     if compare:
         fits.update(ov=row["ov"]["scaling"], qk=row["qk"]["scaling"])
+        if "value_residual" in row and "ov_v0" in row["value_residual"]:
+            fits["ov_v0"] = row["value_residual"]["ov_v0"]["scaling"]
     row["unfinished_solves"] = [f"{kind}.{side}" for kind, pair in fits.items()
                                 for side, fit in pair.items() if not fit["converged"]]
     return row, basis
