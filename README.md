@@ -36,6 +36,6 @@ All default static scans inspect weights only and omit activations, gating, norm
 
 ## Ecosystem
 
-- **Companion Paper:** [ROGUEWEIGHTS/reading-circuits-from-static-weights](https://github.com/ROGUEWEIGHTS/reading-circuits-from-static-weights)
+- **Companion Paper:** [Reading Circuits from Static Weights](https://github.com/ROGUEWEIGHTS/reading-circuits-from-static-weights) · [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25643571.svg)](https://doi.org/10.5281/zenodo.25643571)
 - **Modular Runtime & Cartridges:** [ROGUEWEIGHTS/loom](https://github.com/ROGUEWEIGHTS/loom)
 - **Showcase & Weights:** [rogueweights.com](https://rogueweights.com) · [huggingface.co/RogueWeights](https://huggingface.co/RogueWeights)
