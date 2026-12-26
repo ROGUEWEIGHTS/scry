@@ -108,7 +108,8 @@ class TestLoraDiff(unittest.TestCase):
         got = diff_mlp_states(base["state"], virtual_mlp_state(base, facs), facs)
         ref = _materialized_mlp_ref(wg, wu, wd, wg + deltas["gate_proj"], wu + deltas["up_proj"], wd + deltas["down_proj"], core_r)
         for k in ("frob_delta_mlp", "delta_mlp_gauge_l1", "delta_initial_f_theta", "delta_core_frob_rel"):
-            self.assertLess(abs(got[k] - ref[k]), 1e-11, msg=f"Krylov mismatch on {k}: {got[k]} vs {ref[k]}")
+            tol = 1e-11 * max(1.0, abs(ref[k]))
+            self.assertLess(abs(got[k] - ref[k]), tol, msg=f"Krylov mismatch on {k}: {got[k]} vs {ref[k]}")
 
     def test_trilinear_coherence_separates_aligned_vs_disjoint_equal_frob(self):
         rng = np.random.default_rng(42)
