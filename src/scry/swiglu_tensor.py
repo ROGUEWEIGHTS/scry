@@ -58,13 +58,20 @@ def project_swiglu_core(
         raise ValueError("core_rank must be >= 1")
     if canonical_balance:
         # Exact diagonal gauge D_j = sqrt(||d_j||_2 / ||u_j||_2) preserves T(x,y,z) and restores D-invariance under truncation.
+        # Neurons with any zero leg contribute identically 0 to T(x,y,z); zero all 3 legs so they cannot contaminate truncated subspaces.
+        g_n = np.linalg.norm(wg, axis=1)
         u_n = np.linalg.norm(wu, axis=1)
         d_n = np.linalg.norm(wd, axis=0)
-        active = (u_n > 1e-30) & (d_n > 1e-30)
+        active = (g_n > 0.0) & (u_n > 0.0) & (d_n > 0.0)
+        wg, wu, wd = wg.copy(), wu.copy(), wd.copy()
+        if not np.all(active):
+            wg[~active, :] = 0.0
+            wu[~active, :] = 0.0
+            wd[:, ~active] = 0.0
         scale = np.ones_like(u_n)
         scale[active] = np.sqrt(d_n[active] / u_n[active])
-        wu = wu * scale[:, None]
-        wd = wd / scale[None, :]
+        wu *= scale[:, None]
+        wd /= scale[None, :]
 
     u_g, s_g, a_g = _leading_right_subspace(wg, r)
     u_u, s_u, a_u = _leading_right_subspace(wu, r)

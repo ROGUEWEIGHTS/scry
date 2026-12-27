@@ -277,6 +277,15 @@ class TestMlpGaugeAndConjugacy(unittest.TestCase):
         self.assertAlmostEqual(t_bal0["f_theta"], t_bal1["f_theta"], places=4)
         self.assertEqual(t_bal0["trilinear_subspace_alignment"], t_bal1["trilinear_subspace_alignment"])
 
+        # Regression: an inactive neuron with zero down-leg and huge up-leg must not contaminate truncated subspaces
+        wg_dead, wu_dead, wd_dead = wg_s.copy(), wu_s.copy(), wd_s.copy()
+        wg_dead = np.vstack([wg_dead, rng.standard_normal((1, d_model)) * 500.0])
+        wu_dead = np.vstack([wu_dead, rng.standard_normal((1, d_model)) * 1e6])
+        wd_dead = np.hstack([wd_dead, np.zeros((d_model, 1))])
+        t_dead = analyze_swiglu_3tensor(wg_dead, wu_dead, wd_dead, core_rank=8, canonical_balance=True)
+        self.assertAlmostEqual(t_bal0["core_frob"], t_dead["core_frob"], places=10)
+        self.assertAlmostEqual(t_bal0["f_theta"], t_dead["f_theta"], places=4)
+
     def test_cli_include_mlp_loads_gemma3_norms_and_3tensor(self):
         rng = np.random.default_rng(20260805)
         d_model, d_ff, n_h, n_kv, d_h = 32, 64, 4, 1, 8
