@@ -4,7 +4,7 @@
 
 ## LoomVResLoopPlus (`Loom-Core-150M-v1`) checkpoints
 
-Pure-CPU `--loop` auto-detects both full-FP32 (`weights_LoomVResLoop*.safetensors`) and `GeoQ4` (`config_geoq4.json` + `weights_geoq4.safetensors`) bundles without MLX or a GPU. It unpacks core attention operators in FP64 and emits:
+Pure-CPU `--loop` auto-detects both full-FP32 (`weights_LoomVResLoop*.safetensors`) and `GeoQ4` (`config_geoq4.json` + `weights_geoq4.safetensors`) bundles without MLX or a GPU. It unpacks core attention operators in FP64 and runs a static linearized operator audit (distinct from nonlinear token-level adaptive halting), emitting:
 - **Resolvent holomorphy** (`spectral_radius`, `pole_margin = 1 - rho`, Kreiss lower bound, dynamical zeta)
 - **Full-depth Euler log-det spectrum** (`bottleneck_layers`, per-layer effective rank & log-volume)
 - **Canonical loop height** (`estimated_gamma`, `canonical_height_cv`, `recommended_halt_step`)
@@ -15,7 +15,7 @@ scry --loop --model-dir /path/to/Loom-Core-150M-v1 --out /tmp/loom_core_loop.jso
 
 ## Quickstart
 
-Static scans require only NumPy and `scry`'s built-in safetensors reader. Token-level visit traces require the optional MLX stack (`pip install -e ".[mlx]"`).
+Static scans require only `numpy`, `scipy`, and `safetensors` (`pip install -e .`). Token-level visit traces require the optional MLX stack (`pip install -e ".[mlx]"`); GLM-5.4 `--token-ids` replay additionally requires an external `glm54_mlx` model adapter on `PYTHONPATH`.
 
 ```sh
 MODEL=/path/to/local/GLM5.4-5B-1130
