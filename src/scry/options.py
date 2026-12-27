@@ -32,6 +32,8 @@ def parse_args():
     circuit_cli.options(parser, mode)
     mode.add_argument("--loop", action="store_true",
                       help="GLM Loop 5B or Inkling Mini core weights, or visit comparisons with --token-ids")
+    mode.add_argument("--bus-equivariance", action="store_true",
+                      help="Decompose multi-bus / mHC mixing operators (Qwen4, GLM-5.3, DeepSeek-V4.1) into trivial vs rotating/private irreps")
     mode.add_argument("--functional", nargs=2, metavar=("TARGET", "DONOR"),
                       help="Compare updates e.g. 7:heads=0,1 8:mlp or 7:block 8:block")
     parser.add_argument("--token-ids", type=Path, help="JSON token array for --functional or --loop")
@@ -69,8 +71,8 @@ def parse_args():
     for key, default in defaults.items():
         if not hasattr(args, key):
             setattr(args, key, default)
-        elif args.loop:
-            parser.error(f"Scan option {key} cannot be used with --loop")
+        elif args.loop or args.bus_equivariance:
+            parser.error(f"Scan option {key} cannot be used with --loop or --bus-equivariance")
         elif args.checkpoints and key != "include_mlp":
             parser.error(f"--{key.replace('_', '-')} cannot be used with --checkpoints")
         elif args.circuit is not None:

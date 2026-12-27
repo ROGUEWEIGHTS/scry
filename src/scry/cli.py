@@ -332,9 +332,12 @@ def main() -> None:
     from . import circuit_cli
     from .options import parse_args
     parser, args = parse_args()
-    if args.loop or args.checkpoints or args.functional or args.circuit is not None:
+    if args.loop or args.bus_equivariance or args.checkpoints or args.functional or args.circuit is not None:
         try:
-            if args.loop:
+            if args.bus_equivariance:
+                from .bus_equivariance import scan_checkpoint_bus_equivariance
+                result = scan_checkpoint_bus_equivariance(args.model_dir)
+            elif args.loop:
                 from .loop_scan import run
                 if args.out and args.out.exists():
                     parser.error(f"Choose a fresh output path: {args.out}")
