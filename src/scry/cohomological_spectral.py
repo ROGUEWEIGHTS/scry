@@ -163,7 +163,8 @@ def layer_euler_logdet_spectrum(
         eye_m = np.eye(m.shape[0], dtype=np.float64)
         local_z: dict[str, float | None] = {}
         for z in z_vals:
-            sign, ld = np.linalg.slogdet(eye_m - z * m)
+            with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+                sign, ld = np.linalg.slogdet(eye_m - z * m)
             if sign == 0.0 or not math.isfinite(float(ld)):
                 local_z[f"z_{z:.2f}"] = None
                 euler_totals[z] = None

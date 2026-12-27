@@ -77,6 +77,19 @@ def _scan_loom_vresloop(path: Path) -> dict:
         bits, gs = int(gq.get("bits", 4)), int(gq.get("group_size", 64))
         st_path = path / "weights_geoq4.safetensors"
         fmt = "loom_vres_loop_geoq4"
+    elif (path / "weights_fp32.safetensors").is_file() and (path / "config.json").is_file():
+        meta = json.loads((path / "config.json").read_text())
+        cfg = meta.get("cfg", meta)
+        bits, gs = 4, 64
+        st_path = path / "weights_fp32.safetensors"
+        fmt = "loom_vres_loop_fp32"
+    elif (path / "geoq4" / "config_geoq4.json").is_file() and (path / "geoq4" / "weights_geoq4.safetensors").is_file():
+        meta = json.loads((path / "geoq4" / "config_geoq4.json").read_text())
+        cfg = meta.get("cfg", meta)
+        gq = meta.get("geoq4", {"bits": 4, "group_size": 64})
+        bits, gs = int(gq.get("bits", 4)), int(gq.get("group_size", 64))
+        st_path = path / "geoq4" / "weights_geoq4.safetensors"
+        fmt = "loom_vres_loop_geoq4"
     else:
         st_cands = sorted(path.glob("weights_LoomVResLoop*.safetensors"))
         res_cands = sorted(path.glob("result_LoomVResLoop*.json"))
@@ -116,17 +129,19 @@ def _scan_loom_vresloop(path: Path) -> dict:
     r_sub = min(32, d_model)
     q_sub = u_l[:, :r_sub]
     z_gate = 0.63
-    t_core_sub = z_gate * (q_sub.T @ loop_prod @ q_sub)
+    p_core_sub = q_sub.T @ loop_prod @ q_sub
+    j_iter = (1.0 - z_gate) * np.eye(r_sub, dtype=np.float64) + z_gate * p_core_sub
 
     euler = layer_euler_logdet_spectrum(core_ops, subspace_basis=q_sub)
-    holo = resolvent_holomorphy_audit(t_core_sub)
+    holo = resolvent_holomorphy_audit(j_iter)
+    raw_holo = resolvent_holomorphy_audit(p_core_sub)
 
     rng = np.random.default_rng(20261227)
     b_in = rng.standard_normal(r_sub)
     h = np.zeros(r_sub, dtype=np.float64)
     traj = [h.copy()]
     for _ in range(12):
-        h = (1.0 - z_gate) * h + t_core_sub @ h + z_gate * b_in
+        h = j_iter @ h + z_gate * b_in
         traj.append(h.copy())
     height = canonical_loop_height(np.stack(traj, axis=0), halt_rel_tol=0.02)
 
@@ -136,14 +151,29 @@ def _scan_loom_vresloop(path: Path) -> dict:
         "core_layers": n_core,
         "d_model": d_model,
         "k_eval_loops": int(cfg.get("k_eval_loops", 4)),
+        "assumed_z_gate": z_gate,
+        "audit_scope": "static_projected_linearized_recurrence",
         "layer_euler_logdet": euler,
         "resolvent_holomorphy": holo,
+        "raw_resolvent_holomorphy": raw_holo,
         "canonical_loop_height": height,
     }
 
 
+def _is_loom_vresloop_dir(path: Path) -> bool:
+    if (path / "config_geoq4.json").is_file() and (path / "weights_geoq4.safetensors").is_file():
+        return True
+    if (path / "geoq4" / "config_geoq4.json").is_file() and (path / "geoq4" / "weights_geoq4.safetensors").is_file():
+        return True
+    if (path / "weights_fp32.safetensors").is_file() and (path / "config.json").is_file():
+        cfg = json.loads((path / "config.json").read_text())
+        if "core_layers" in cfg or str(cfg.get("model_type", "")).startswith("loom_vres_loop"):
+            return True
+    return bool(list(path.glob("weights_LoomVResLoop*.safetensors")))
+
+
 def run(path, tokens):
-    if ((path / "config_geoq4.json").is_file() and (path / "weights_geoq4.safetensors").is_file()) or list(path.glob("weights_LoomVResLoop*.safetensors")):
+    if _is_loom_vresloop_dir(path):
         if tokens is not None:
             raise ValueError("--token-ids is not supported for pure-CPU LoomVResLoop checkpoints")
         return _scan_loom_vresloop(path)

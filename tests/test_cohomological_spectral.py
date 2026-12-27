@@ -241,8 +241,10 @@ class TestCohomologicalSpectral(unittest.TestCase):
                 str(p_iso / "weights_LoomVResLoopPlus.safetensors"),
             )
             rep_iso = loop_scan_run(p_iso, None)
-            self.assertAlmostEqual(rep_iso["resolvent_holomorphy"]["spectral_radius"], 0.63 * 0.5, places=5)
+            self.assertAlmostEqual(rep_iso["resolvent_holomorphy"]["spectral_radius"], 0.37 + 0.63 * 0.5, places=5)
+            self.assertAlmostEqual(rep_iso["raw_resolvent_holomorphy"]["spectral_radius"], 0.5, places=5)
             self.assertAlmostEqual(rep_iso["canonical_loop_height"]["estimated_gamma"], 0.37 + 0.63 * 0.5, places=4)
+            self.assertEqual(rep_iso["audit_scope"], "static_projected_linearized_recurrence")
 
 
 if __name__ == "__main__":
