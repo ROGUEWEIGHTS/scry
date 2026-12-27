@@ -102,7 +102,7 @@ def quiver_path_invariants(
     # Normalized loop trace in [-1, 1] for symmetric/skew-symmetric push-pull detection:
     # For rank-r identity +I: tr1 / (sqrt(r) * ||P||_F) = +1; for -I: -1.
     rank_eff = _effective_rank(svs)
-    loop_sign_ratio = float(tr1 / max(path_frob, 1e-30))
+    loop_sign_ratio = float(tr1 / max(math.sqrt(max(rank_eff, 1.0)) * path_frob, 1e-30))
     loop_spectral_radius = float(np.max(np.abs(np.linalg.eigvals(m_loop)))) if m_loop.size else 0.0
 
     out: dict[str, Any] = {

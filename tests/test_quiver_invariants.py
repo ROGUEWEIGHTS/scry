@@ -77,8 +77,8 @@ class TestQuiverInvariants(unittest.TestCase):
         inv_neg = quiver_path_invariants([(basis, -basis.T)], reader=basis.T)
         self.assertAlmostEqual(inv_pos["loop_traces"]["tr_p1"], float(r), places=12)
         self.assertAlmostEqual(inv_neg["loop_traces"]["tr_p1"], -float(r), places=12)
-        self.assertGreater(inv_pos["loop_sign_ratio"], 1.9)
-        self.assertLess(inv_neg["loop_sign_ratio"], -1.9)
+        self.assertAlmostEqual(inv_pos["loop_sign_ratio"], 1.0, places=12)
+        self.assertAlmostEqual(inv_neg["loop_sign_ratio"], -1.0, places=12)
         # Aligned reader gets enrichment == D / r (16.0); orthogonal reader gets 0.0
         self.assertAlmostEqual(inv_pos["reader_enrichment"], d_model / float(r), places=11)
         orth_reader = _haar_orth(d_model, rng)[:, :r]
