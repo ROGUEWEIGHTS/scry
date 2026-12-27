@@ -1,4 +1,5 @@
-# Stream Mini's original safetensors, unmerged message controllers, and optional QK neurons.
+# Depends on: contextlib, numpy, pathlib, scry.functional_math, scry.inkling_math, scry.inkling_qk_math, scry.io_safetensors.
+# Provides: Stream Mini's original safetensors, unmerged message controllers, and optional QK neurons.
 from contextlib import ExitStack
 from pathlib import Path
 

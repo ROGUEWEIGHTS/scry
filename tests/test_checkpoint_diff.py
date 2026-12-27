@@ -1,4 +1,5 @@
-# Tiny NumPy fixtures exercise X-ray differencing, CLI compatibility and archive binding.
+# Depends on: contextlib, hashlib, io, json, pathlib, tempfile, unittest, numpy, safetensors.numpy, scry.{checkpoint_diff,checkpoint_math,cli}.
+# Provides: Pure-CPU unit tests for checkpoint differencing, trajectory JSONL verification, and CLI error handling.
 from contextlib import redirect_stderr
 import hashlib
 import io
@@ -11,8 +12,7 @@ from unittest.mock import patch
 import numpy as np
 from safetensors.numpy import save_file
 
-from scry import xray_cli
-from scry.checkpoint_audits import audit_report, effects
+from scry import cli
 from scry.checkpoint_diff import layout, sources
 from scry.checkpoint_math import measure, mlp, overlap, response, timeline
 
@@ -72,8 +72,8 @@ class Checkpoints(unittest.TestCase):
         json.dumps(rows, allow_nan=False)
 
     def invoke(self, *args):
-        with patch("sys.argv", ["xray", *map(str, args)]):
-            xray_cli.main()
+        with patch("sys.argv", ["scry", *map(str, args)]):
+            cli.main()
 
     def test_hf(self):
         for sign in (1, -1):
@@ -129,40 +129,10 @@ class Checkpoints(unittest.TestCase):
                 self.invoke("--checkpoints", "a=x", "b=y", "--out", out)
         self.assertEqual(out.read_text(), "concurrent report")
 
-    def test_paired_panel_effects(self):
-        labels = np.zeros((5, 32, 2))
-        base = np.zeros((*labels.shape, 2))
-        data = {"base": base}
-        for i in range(4):
-            data[f"static_score{i}"] = np.ones(384)
-            data[f"align{i}"] = np.array(1.)
-            for arm in ("mlp_all", "zero", "wire", "random"):
-                data[arm+str(i)] = base
-            for h in range(8):
-                data[f"zero{i}.{h}"] = base
-        edited = data["mlp_all3"] = base.copy()
-        edited[:, :12, :, 1] = 1
-        edited[3, 12:, :, 1] = 1
-        values, _ = effects(data, labels)
-        self.assertEqual(values["L3 MLP loss · composition"], .5)
-        self.assertEqual(values["L3 MLP loss · arithmetic"], 0)
-        self.assertEqual(values["L3 H7 loss · composition"], 0)
-
-        with self.assertRaisesRegex(ValueError, "labels"):
-            effects(data, labels-1)
-        with self.assertRaisesRegex(ValueError, "alignment"):
-            effects(dict(data, align0=np.array(33)), labels)
-        edited[3, 12, 0, 1] = 3.5
-        with self.assertRaisesRegex(ValueError, "observations"):
-            effects(data, labels)
-
     def test_invalid_inputs(self):
         for args in (["a=x"], ["a=x", "a=y"], ["x", "y"]):
             with self.assertRaises(ValueError):
                 sources(args)
-        for flag in ("--compare", "--functional 0:mlp 1:mlp", "--model-dir x", "--exp4-audits"):
+        for flag in ("--compare", "--functional 0:mlp 1:mlp", "--model-dir x"):
             with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
                 self.invoke("--checkpoints", "a=x", "b=y", *flag.split())
-        with self.assertRaisesRegex(ValueError, "hash mismatch"):
-            np.savez(self.root/"audit-1.npz", sha256="bad")
-            audit_report([dict(step=i, path=str(self.root/f"{i}.npz"), sha256="expected") for i in (1, 2)])

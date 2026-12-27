@@ -1,6 +1,6 @@
-# Depends on: pathlib, sys, unittest, numpy, circuit_extras.py, gauge_invariance/gauge_invariants.py, gauge_invariance/gauge_transforms.py, xray_core.py.
+# Depends on: pathlib, sys, unittest, numpy, circuit_extras.py, scry.gauge_invariants, scry.gauge_transforms, core.py.
 # Provides: pure-CPU unit tests for unit_OV gauge invariance & W_V-bias immunity, OV push-pull sign invariance, composite/hybrid KV policies, and balanced MLP scanning.
-"""Pure-CPU unit tests for 2026-12-21 X-ray toolkit upgrades (unit_OV, push-pull sign, hybrid KV, MLP)."""
+"""Pure-CPU unit tests for unit_OV, push-pull sign, hybrid KV, and MLP gauge invariance (unit_OV, push-pull sign, hybrid KV, MLP)."""
 
 from __future__ import annotations
 
@@ -36,10 +36,10 @@ from scry.mlp_gauge import (  # noqa: E402
     sample_mlp_permutation,
     sample_positive_diag_scales,
 )
-from scry.xray_core import analyze_layer_qo, build_kv_budget_mask  # noqa: E402
+from scry.core import analyze_layer_qo, build_kv_budget_mask  # noqa: E402
 
 
-class TestToolkitUpgrades(unittest.TestCase):
+class TestUnitOvAndKv(unittest.TestCase):
     def test_unit_ov_exact_gauge_invariance_under_gl_and_rot(self):
         rng = np.random.default_rng(20261221)
         d_model, n_h, n_kv, d_h = 64, 8, 2, 8

@@ -1,4 +1,5 @@
-# NumPy and unittest checks for planted depth repeats and both X-ray integration paths.
+# Depends on: contextlib, io, json, numpy, pathlib, scry, unittest.
+# Provides: NumPy and unittest checks for planted depth repeats and both scry integration paths.
 import io
 import json
 from contextlib import redirect_stdout
@@ -8,7 +9,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from scry import xray_cli
+from scry import cli
 from scry.depth_reuse import compare_depths, fingerprint, probes, summary
 
 
@@ -93,11 +94,11 @@ class TestDepthReuse(unittest.TestCase):
         def load(_, key):
             return weights[key.split(".")[-2]]
         with patch.object(Path, "read_text", return_value=json.dumps(cfg)), \
-                patch.object(xray_cli, "load_tensor_f32", side_effect=load) as loader, \
+                patch.object(cli, "load_tensor_f32", side_effect=load) as loader, \
                 redirect_stdout(io.StringIO()):
-            fast = xray_cli.run_xray(Path("."), reuse_only=True)
+            fast = cli.run_scan(Path("."), reuse_only=True)
             self.assertEqual(loader.call_count, 8)
-            full = xray_cli.run_xray(Path("."), reuse=True, top_bus_sources=0)
+            full = cli.run_scan(Path("."), reuse=True, top_bus_sources=0)
             self.assertEqual(full["reuse"], fast["reuse"])
             self.assertEqual(len(full["reuse"]["pairs"][0]["matches"]["joint"]), 8)
             json.dumps(fast, allow_nan=False)

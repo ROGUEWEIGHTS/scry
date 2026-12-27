@@ -1,4 +1,5 @@
-# Pure checkpoint contract for the fixed GLM Loop MLX kernels and X-ray reader.
+# Depends on: stdlib.
+# Provides: Pure checkpoint contract for the fixed GLM Loop MLX kernels and scry reader.
 ATTENTION = {
     "self_attn.q_a_proj": [2048, 6144],
     "self_attn.q_b_proj": [16384, 2048],

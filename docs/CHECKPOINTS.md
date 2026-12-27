@@ -34,7 +34,7 @@ python -m unittest tests/test_checkpoint_diff.py
 
 ## Reading the weight comparison
 
-Each `xray.checkpoints.v1` series holds values in input order and signed
+Each `scry.checkpoints.v1` series holds values in input order and signed
 differences from the first and preceding values. Undefined comparisons are
 `null`. A delta on a cosine row measures change in that similarity; for direct
 retention between neighbors read **Measurement** on a `cosine vs previous` row.

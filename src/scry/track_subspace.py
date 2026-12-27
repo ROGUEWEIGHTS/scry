@@ -1,12 +1,14 @@
-# X-ray checkpoint loaders and NumPy basis files provide seeds for the static tracking CLI.
+# Depends on: argparse, json, pathlib, numpy, scry.__init__, scry.cli, scry.core, scry.subspace_tracking.
+# Provides: `scry-track` CLI for static cross-layer residual subspace tracking.
 import argparse
 import json
 from pathlib import Path
 
 import numpy as np
 
-from .xray_cli import parse_model_config, projection_loaders, query_weights
-from .xray_core import _writer_basis
+from . import __version__
+from .cli import parse_model_config, projection_loaders, query_weights
+from .core import _writer_basis
 from .subspace_tracking import track
 
 
@@ -19,15 +21,15 @@ def _sources(args, meta, load):
         raise ValueError("Writer source requires a full-attention --layer")
     heads = args.heads
     source = {}
-    if args.xray:
-        scan = json.loads(args.xray.read_text())
+    if args.scan:
+        scan = json.loads(args.scan.read_text())
         if Path(scan["model_dir"]).resolve() != args.model_dir.resolve() or scan["config"] != meta:
-            raise ValueError("X-ray checkpoint path or layout mismatch")
+            raise ValueError("Scan checkpoint path or layout mismatch")
         row, = [r for r in scan["layers"] if r["layer"] == args.layer]
         if row["evidence"]["status"] != "candidate":
-            raise ValueError("X-ray abstained on this layer")
+            raise ValueError("Scan abstained on this layer")
         heads = row["evidence"]["candidate_heads"]
-        source.update(xray=str(args.xray), unfinished_solves=row.get("unfinished_solves"))
+        source.update(scan=str(args.scan), unfinished_solves=row.get("unfinished_solves"))
     rank = 16 if args.rank is None else args.rank
     basis, info = _writer_basis(load(args.layer, "o_proj"), heads, meta["n_heads"], rank)
     return [basis], dict(**source, heads=heads, writer=info)
@@ -74,12 +76,13 @@ def summary(report):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Trace potential residual paths through full attention.")
+    parser = argparse.ArgumentParser(prog="scry-track", description="Trace potential residual paths through full attention.")
+    parser.add_argument("--version", action="version", version=f"scry {__version__}")
     parser.add_argument("--model-dir", type=Path, required=True)
     parser.add_argument("--layer", type=int, default=-1, help="Source after this block (-1 for input)")
     seed = parser.add_mutually_exclusive_group(required=True)
     seed.add_argument("--heads", type=int, nargs="+", help="Zero-based O writer heads")
-    seed.add_argument("--xray", type=Path, help="Use the selected O team in this scan JSON")
+    seed.add_argument("--scan", type=Path, help="Use the selected O team in a saved scry scan JSON")
     seed.add_argument("--basis", type=Path, action="append", help="Repeat for independent D x r .npy sources")
     parser.add_argument("--rank", type=int, help="Maximum initial writer dimension (default 16)")
     parser.add_argument("--include-mlp", action="store_true")

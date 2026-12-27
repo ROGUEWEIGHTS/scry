@@ -1,5 +1,5 @@
-# Depends on: pathlib, sys, typing, numpy, toolkit/xray_core.py, stretch_radar/metrics.py, arch_law/interventions.py, round3a_retrieval/eval_helpers.py, vo_precond.py.
-# Provides: gauge comparison metrics, compact gauge-invariant OV/QK 3D tensor X-ray, and composite bus coupling.
+# Depends on: pathlib, sys, typing, numpy, scry.core, scry.metrics, scry.interventions, scry.eval_helpers.
+# Provides: gauge comparison metrics, compact gauge-invariant OV/QK 3D tensor scry, and composite bus coupling.
 """Gauge-invariance diagnostics and compact-factor composite OV/QK 3D tensor invariants."""
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from .diagnostics import scaling_status  # noqa: E402
 from .eval_helpers import static_cliff_team  # noqa: E402
 from .interventions import haar_stiefel  # noqa: E402
 from .metrics import ScalingOptions  # noqa: E402
-from .xray_core import analyze_layer_qo, build_kv_budget_mask, scan_bus_coupling  # noqa: E402, F401
+from .core import analyze_layer_qo, build_kv_budget_mask, scan_bus_coupling  # noqa: E402, F401
 
 
 def jaccard_sets(a: Sequence[int], b: Sequence[int]) -> float:

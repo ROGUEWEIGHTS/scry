@@ -1,4 +1,5 @@
-# NumPy planted pathways and X-ray CLI fixtures for candidate circuit extraction.
+# Depends on: json, numpy, pathlib, scry, tempfile, types, unittest.
+# Provides: NumPy planted pathways and scry CLI fixtures for candidate circuit extraction.
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -8,7 +9,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from scry import xray_cli
+from scry import cli
 from scry.circuit_cli import signal
 from scry.circuit_graph import Component, Search, connection, extract, seed_basis, signature
 
@@ -108,8 +109,8 @@ class CircuitTests(unittest.TestCase):
             svd.assert_not_called()
 
     def test_conflicting_scanner_flags(self):
-        from scry.xray_options import parse_args
-        base = ["xray", "--model-dir", ".", "--circuit", "0:head=0", "--paths", "attention"]
+        from scry.options import parse_args
+        base = ["scry", "--model-dir", ".", "--circuit", "0:head=0", "--paths", "attention"]
         for flag in ("--include-mlp", "--compare", "--all-edges", "--source-rank=32"):
             with patch("sys.argv", base + [flag]), patch("sys.stderr"), self.assertRaises(SystemExit):
                 parse_args()
@@ -125,15 +126,15 @@ class CircuitTests(unittest.TestCase):
         def load(path, key):
             return np.eye(4, dtype=np.float32)[:2 if key.endswith(("k_proj.weight", "v_proj.weight")) else 4]
 
-        with tempfile.TemporaryDirectory() as tmp, patch("scry.xray_cli.load_tensor_f32", load):
+        with tempfile.TemporaryDirectory() as tmp, patch("scry.cli.load_tensor_f32", load):
             root = Path(tmp)
             (root/"config.json").write_text(json.dumps(cfg))
             np.save(root/"U.npy", np.eye(4)[:, 2:])
 
             def run(*args):
-                argv = ["xray", "--model-dir", tmp, "--out", str(root/"result"), "--circuit", *args]
+                argv = ["scry", "--model-dir", tmp, "--out", str(root/"result"), "--circuit", *args]
                 with patch("sys.argv", argv):
-                    xray_cli.main()
+                    cli.main()
                 return json.loads((root/"result").read_text())
 
             graph = run("0:head=1", "--min-strength", "1")

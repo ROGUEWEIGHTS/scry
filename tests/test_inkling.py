@@ -1,4 +1,5 @@
-# Small NumPy checks for the Inkling adapter. Real model checks live in verify_inkling.py.
+# Depends on: numpy, scry, unittest.
+# Provides: Small NumPy checks for the Inkling adapter. Real model checks live in verify_inkling.py.
 import unittest
 
 import numpy as np

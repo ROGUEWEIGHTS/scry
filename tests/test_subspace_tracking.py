@@ -1,4 +1,5 @@
-# NumPy and unittest fixtures for static trajectories and X-ray source integration.
+# Depends on: argparse, json, numpy, pathlib, scry, tempfile, unittest.
+# Provides: NumPy and unittest fixtures for static trajectories and scry source integration.
 import argparse
 import json
 from pathlib import Path
@@ -131,7 +132,7 @@ class Tracking(unittest.TestCase):
             (path/"config.json").write_text(json.dumps(cfg))
             np.save(path/"basis.npy", self.y)
             args = argparse.Namespace(model_dir=path, layer=0, heads=[0], rank=None, basis=None,
-                                      xray=None, include_mlp=False, cutoff=3., fanout=2, capacity=4, hops=2)
+                                      scan=None, include_mlp=False, cutoff=3., fanout=2, capacity=4, hops=2)
             scan = dict(model_dir=tmp, config=track_subspace.parse_model_config(path),
                         layers=[dict(layer=0, evidence=dict(status="candidate", candidate_heads=[0]))])
             (path/"scan.json").write_text(json.dumps(scan))
@@ -140,11 +141,11 @@ class Tracking(unittest.TestCase):
                 weights = self.a if ".0." in key else self.b
                 return weights["qkvo".index(key.split(".")[-2][0])]
 
-            with patch("scry.xray_cli.load_tensor_f32", load):
+            with patch("scry.cli.load_tensor_f32", load):
                 manual = track_subspace.run(args)
-                args.heads, args.xray = None, path/"scan.json"
+                args.heads, args.scan = None, path/"scan.json"
                 auto = track_subspace.run(args)
-                args.basis, args.xray = [path/"basis.npy"], None
+                args.basis, args.scan = [path/"basis.npy"], None
                 saved = track_subspace.run(args)
             self.assertEqual(manual["layers"], auto["layers"])
             self.assertEqual(manual["layers"], saved["layers"])

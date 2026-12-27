@@ -1,4 +1,4 @@
-# Depends on: argparse, gc, json, pathlib, sys, time, typing, warnings, numpy, hybrid_geometry.py, hybrid_routing.py, scan_hybrid.py, xray_core.py.
+# Depends on: __future__, argparse, gc, json, pathlib, sys, time, typing, warnings, numpy, scry.{__init__,core,hybrid_geometry,hybrid_routing,scan_hybrid}.
 # Provides: pure-CPU two-pass streaming CLI scanner extracting the complete directed cross-layer routing graph of hybrid DeltaNet + Full-Attention checkpoints.
 """Pure-CPU two-pass streaming Full-Graph Cross-Layer Routing Scanner for hybrid HuggingFace checkpoints."""
 
@@ -25,7 +25,8 @@ from .hybrid_routing import (  # noqa: E402
     score_edges_into_linear_dst,
 )
 from .scan_hybrid import TensorStore, _peak_rss_mb, build_lm_head_bases, parse_hybrid_config  # noqa: E402
-from .xray_core import ScalingOptions  # noqa: E402
+from . import __version__
+from .core import ScalingOptions  # noqa: E402
 
 
 def _validate_scan_config(doc: dict, meta: dict, model_dir: Path | None) -> None:
@@ -359,7 +360,8 @@ def run_routing_scan(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Two-pass streaming Full-Graph Cross-Layer Routing Scanner.")
+    parser = argparse.ArgumentParser(prog="scry-routing", description="Two-pass streaming Full-Graph Cross-Layer Routing Scanner.")
+    parser.add_argument("--version", action="version", version=f"scry {__version__}")
     parser.add_argument("--model-dir", type=Path, required=True)
     parser.add_argument("--hybrid-scan", type=Path, default=None, help="Optional saved scan_hybrid.py JSON")
     parser.add_argument("--out", type=Path, default=None)

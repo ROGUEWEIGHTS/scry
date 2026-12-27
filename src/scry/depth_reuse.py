@@ -1,4 +1,5 @@
-# Depends on NumPy. Compares signed attention operators across physical depths without loading a model.
+# Depends on: numpy, scry.conjugacy_math.
+# Provides: depth_reuse module for scry.
 import numpy as np
 
 

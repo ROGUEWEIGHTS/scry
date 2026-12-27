@@ -22,7 +22,7 @@ from scry.modern_routing import (
     summarize_value_residual,
 )
 from scry.norm_fold import fold_attn_norms, resolve_attn_norms_from_loader, resolve_mlp_norms_from_loader
-from scry.xray_cli import parse_model_config, run_xray
+from scry.cli import parse_model_config, run_scan
 
 
 class TestModernRouting(unittest.TestCase):
@@ -173,7 +173,7 @@ class TestModernRouting(unittest.TestCase):
         self.assertAlmostEqual(res_aligned["mean_offdiag_cosine"], 1.0, places=4)
         self.assertAlmostEqual(res_aligned["key_norm_rms"]["L00.attn_res_a"], 1.25, places=4)
 
-    def test_end_to_end_custom_checkpoint_run_xray(self):
+    def test_end_to_end_custom_checkpoint_run_scan(self):
         rng = np.random.default_rng(42)
         d, n_h, n_kv, d_h, d_ff, n_layers = 32, 4, 2, 8, 48, 3
         with tempfile.TemporaryDirectory() as tmp:
@@ -223,7 +223,7 @@ class TestModernRouting(unittest.TestCase):
             self.assertEqual(meta["layer_prefix"], "inner.layers")
             self.assertEqual(meta["attn_subpath"], "attn")
 
-            report = run_xray(
+            report = run_scan(
                 mdir, budget=0.5, policy="unit_ov_qk", top_bus_sources=2, subspace_k=4,
                 source_rank=8, compare=True, unit_composites=True, include_mlp=True,
                 fold_attn_norms=True, min_team_size=2,

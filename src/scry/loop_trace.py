@@ -1,4 +1,5 @@
-# Optional MLX observer. Reduce each chunk to paired scalar measurements on the CPU.
+# Depends on: glm54_mlx, mlx, numpy, scry.loop_math.
+# Provides: Optional MLX observer. Reduce each chunk to paired scalar measurements on the CPU.
 import mlx.core as mx
 import numpy as np
 

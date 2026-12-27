@@ -1,4 +1,5 @@
-# Local corpus NPZ and X-ray HF adapters for streaming checkpoint comparisons.
+# Depends on: hashlib, json, pathlib, numpy, scry.checkpoint_math, scry.scan_layers.
+# Provides: Local NPZ and Hugging Face adapters for streaming checkpoint difference timelines.
 import hashlib
 import json
 from pathlib import Path
@@ -116,9 +117,6 @@ def sample(row, info, loaders, seed, include_mlp):
 
 def run(args, parse, loaders):
     rows = sources(args.checkpoints)
-    if args.exp4_audits:
-        from .checkpoint_audits import audit_report
-        return audit_report(rows)
     info = None
     for row in rows:
         current = read_config(Path(row["path"]), parse, args.include_mlp)
@@ -134,6 +132,6 @@ def run(args, parse, loaders):
 
     with np.errstate(invalid="raise", over="raise"):
         series = timeline(samples())
-    return dict(schema="xray.checkpoints.v1", source="weights", layout=info, seed=args.seed, probes=SIZE,
+    return dict(schema="scry.checkpoints.v1", source="weights", layout=info, seed=args.seed, probes=SIZE,
                 include_mlp=args.include_mlp, checkpoints=rows, series=series,
                 scope="Static sketches in fixed coordinates. Only archived accuracies measure behavior.")

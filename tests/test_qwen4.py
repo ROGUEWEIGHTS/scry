@@ -1,4 +1,5 @@
-# Synthetic Qwen4 layout and end-to-end scanner checks using NumPy and a mock checkpoint.
+# Depends on: contextlib, io, json, numpy, pathlib, scry, unittest.
+# Provides: Synthetic Qwen4 layout and end-to-end scanner checks using NumPy and a mock checkpoint.
 from contextlib import redirect_stdout
 import io
 import json
@@ -7,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import numpy as np
-from scry import xray_cli
+from scry import cli
 from scry.attention_layout import check_projection
 from scry.scan_layers import query_weights
 
@@ -28,7 +29,7 @@ class Qwen4Tests(unittest.TestCase):
 
     def parse(self):
         with patch.object(Path, "read_text", return_value=json.dumps(self.cfg)):
-            return xray_cli.parse_model_config(Path("."))
+            return cli.parse_model_config(Path("."))
 
     def load(self, _, key):
         prefix, layer, component, name, weight = key.rsplit(".", 4)
@@ -38,8 +39,8 @@ class Qwen4Tests(unittest.TestCase):
 
     def scan(self, **opts):
         with patch.object(Path, "read_text", return_value=json.dumps(self.cfg)), \
-                patch.object(xray_cli, "load_tensor_f32", side_effect=self.load), redirect_stdout(io.StringIO()):
-            return xray_cli.run_xray(Path("."), **opts)
+                patch.object(cli, "load_tensor_f32", side_effect=self.load), redirect_stdout(io.StringIO()):
+            return cli.run_scan(Path("."), **opts)
 
     def test_per_head_query(self):
         raw = self.weights["q_proj"]
@@ -70,7 +71,7 @@ class Qwen4Tests(unittest.TestCase):
             self.assertEqual(before[field], after[field])
 
     def test_sparse_layer_ids_and_budget(self):
-        report = self.scan(top_bus_sources=0, solver=xray_cli.ScalingOptions(1, 1e-9))
+        report = self.scan(top_bus_sources=0, solver=cli.ScalingOptions(1, 1e-9))
         self.assertEqual([row["layer"] for row in report["layers"]], self.layers)
         budget = report["kv_budget"]
         self.assertEqual(budget["layer_indices"], self.layers)

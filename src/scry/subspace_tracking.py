@@ -1,4 +1,5 @@
-# NumPy-only residual subspace geometry and bounded downstream attention path search.
+# Depends on: collections, itertools, math, numpy.
+# Provides: NumPy-only residual subspace geometry and bounded downstream attention path search.
 from collections import defaultdict
 from itertools import combinations
 from math import isclose

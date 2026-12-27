@@ -1,4 +1,4 @@
-# Depends on: contextlib, hashlib, io, json, math, pathlib, struct, sys, tempfile, unittest, numpy, safetensors.numpy, tokenizers, hybrid_geometry.py, scan_hybrid.py, diagnostics.py, xray_core.py.
+# Depends on: contextlib, hashlib, io, json, math, pathlib, struct, sys, tempfile, unittest, numpy, safetensors.numpy, tokenizers, hybrid_geometry.py, scan_hybrid.py, diagnostics.py, core.py.
 # Provides: fast synthetic pure-CPU unit tests for Gated DeltaNet gauge invariance, decay/conv math, hybrid bus coupling, readout alignment, head prediction controls, and end-to-end CLI scans.
 """Fast pure-CPU synthetic unit tests for hybrid_geometry.py and scan_hybrid.py."""
 
@@ -33,7 +33,7 @@ from scry.hybrid_geometry import (  # noqa: E402
     select_head_predictions,
 )
 from scry import scan_hybrid  # noqa: E402
-from scry.xray_core import ScalingOptions  # noqa: E402
+from scry.core import ScalingOptions  # noqa: E402
 
 
 def _write_bf16_safetensors(path: Path, arrays: dict[str, np.ndarray]) -> None:

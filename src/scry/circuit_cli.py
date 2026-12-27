@@ -1,4 +1,5 @@
-# X-ray checkpoint adapters and CLI options for the NumPy circuit graph extractor.
+# Depends on: numpy, pathlib, scry.circuit_graph, scry.functional_compare, scry.scan_layers, scry.subspace_tracking.
+# Provides: scry checkpoint adapters and CLI options for the NumPy circuit graph extractor.
 from pathlib import Path
 
 import numpy as np

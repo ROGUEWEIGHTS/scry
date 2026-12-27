@@ -1,6 +1,6 @@
 # Depends on: math, pathlib, sys, typing, numpy, attn_mlp_graph/mlp_gauge.py.
 # Provides: gauge-invariant OV copy-sign / push-pull detection, GQA W_V-norm bias audit, compact QK singular values & effective rank, hybrid/composite KV scoring, and canonical balanced MLP descriptors.
-"""Pure-NumPy zero-data circuit diagnostics and hybrid KV policies for the 3D X-ray toolkit."""
+"""Pure-NumPy zero-data circuit diagnostics and hybrid KV policies for the 3D."""
 
 from __future__ import annotations
 

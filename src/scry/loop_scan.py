@@ -1,4 +1,5 @@
-# Dispatch X-ray core scans and optional token replay for GLM Loop and Inkling Mini.
+# Depends on: json, numpy, pathlib, scry.functional_math, scry.glm_layout, scry.inkling_math, scry.inkling_scan, scry.inkling_trace, scry.io_safetensors, scry.loop_math, scry.loop_trace, sys.
+# Provides: Dispatch scry core scans and optional token replay for GLM Loop and Inkling Mini.
 import json
 import sys
 from pathlib import Path

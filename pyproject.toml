@@ -4,12 +4,30 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scry"
-version = "0.1.0"
+version = "0.2.0"
 description = "Zero-data 3D tensor-geometry weight scanner and circuit diagnostics for language models."
 readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "RogueWeights", email = "ROGUEWEIGHTS@tutamail.com" }]
 requires-python = ">=3.11"
+keywords = [
+    "mechanistic-interpretability",
+    "tensor-geometry",
+    "weight-analysis",
+    "kv-cache",
+    "quantization",
+    "llm",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 dependencies = [
     "numpy>=1.26",
     "scipy>=1.11",
@@ -17,8 +35,15 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-mlx = ["mlx", "mlx-lm"]
+mlx = ["mlx>=0.26", "mlx-lm>=0.26"]
 hf = ["tokenizers>=0.19,<1.0"]
+dev = ["pytest>=8.0"]
+
+[project.urls]
+Homepage = "https://rogueweights.com"
+Repository = "https://github.com/rogueweights/scry"
+Paper = "https://doi.org/10.5281/zenodo.25643571"
+"Hugging Face" = "https://huggingface.co/RogueWeights"
 
 [project.scripts]
 scry = "scry.cli:main"

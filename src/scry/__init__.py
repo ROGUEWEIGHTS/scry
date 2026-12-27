@@ -1,10 +1,10 @@
-# Zero-data 3D tensor-geometry weight scanner and circuit diagnostics.
-# Depends on: numpy, scipy, and internal scry modules.
+# Depends on: __future__, scry.{anatomy,circuit_extras,core,eval_helpers,gauge_invariants,metrics,mlp_gauge,modern_routing,norm_fold}.
+# Provides: Top-level public API and package version for scry.
 """scry: Zero-data 3D tensor-geometry weight scanner for language models."""
 
 from __future__ import annotations
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 from .anatomy import extract_team_subspace, head_core_retention
 from .circuit_extras import (
@@ -14,6 +14,7 @@ from .circuit_extras import (
     ov_spectrum_sign,
     qk_effective_rank_groups,
 )
+from .core import analyze_layer_qo, build_kv_budget_mask, scan_bus_coupling
 from .eval_helpers import static_cliff_team
 from .gauge_invariants import (
     analyze_composite_bilinear,
@@ -30,7 +31,6 @@ from .modern_routing import (
     summarize_value_residual,
 )
 from .norm_fold import fold_attn_norms
-from .xray_core import analyze_layer_qo, build_kv_budget_mask, scan_bus_coupling
 
 __all__ = [
     "__version__",

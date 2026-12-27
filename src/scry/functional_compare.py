@@ -1,4 +1,5 @@
-# Depends on X-ray checkpoint loaders and NumPy. Runs paired comparisons and optional token replay.
+# Depends on: json, numpy, re, scry.functional_components, scry.functional_math.
+# Provides: functional_compare module for scry.
 import json
 import re
 

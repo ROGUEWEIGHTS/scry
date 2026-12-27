@@ -11,7 +11,7 @@ MODEL=/path/to/local/GLM5.4-5B-1130
 IDS=/path/to/token_ids.json   # JSON list of 1..4096 unpadded token IDs
 
 # Run the pure-CPU looped-model unit tests
-python -m unittest tests/test_loop.py tests/test_loop_validation.py
+python -m unittest tests/test_loop.py
 
 # Static CPU weight scan
 scry --loop --model-dir "$MODEL" --out /tmp/glm-core.json

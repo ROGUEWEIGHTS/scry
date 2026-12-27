@@ -1,4 +1,4 @@
-# Depends on: math, pathlib, sys, typing, numpy, circuit_extras.py, diagnostics.py, gauge_invariance/gauge_invariants.py, bus_hijack/interchange.py.
+# Depends on: math, pathlib, sys, typing, numpy, circuit_extras.py, diagnostics.py, scry.gauge_invariants, bus_hijack/interchange.py.
 # Provides: full-attention gate/indexer extras, Recurrent->Full/Indexer bus coupling, unembedding readout alignment, and deterministic blind head prediction selection.
 """Pure NumPy/FP64 coupling, indexer, readout-alignment, and blind head-selection primitives."""
 

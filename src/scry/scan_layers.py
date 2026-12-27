@@ -1,18 +1,13 @@
-# Depends on NumPy, the original scanner, circuit_extras, and optional compact OV/QK routines. Streams one layer at a time.
-from pathlib import Path
-import sys
-
+# Depends on: scry.{circuit_extras,core,diagnostics,gauge_invariants,modern_routing,norm_fold}.
+# Provides: Single-layer streaming attention/MLP/modern-routing scan helpers (`scan_layer`, `scan_edges`, `query_weights`).
 from .circuit_extras import analyze_mlp_layer, gqa_group_balance, ov_spectrum_sign, qk_effective_rank_groups
+from .core import ScalingOptions, analyze_layer_qo, scan_bus_coupling, static_cliff_team
 from .diagnostics import compare_teams, position_profile, prepare_readers, team_evidence
 from .modern_routing import analyze_attn_gate, analyze_value_residual_layer
 from .norm_fold import attn_norm_summary, fold_attn_norms
-from .xray_core import ScalingOptions, analyze_layer_qo, scan_bus_coupling, static_cliff_team
 
 
 def _composites(row, wo, q, k, v, seed, min_ratio, min_team_size, solver, unit_composites=False):
-    directory = str(Path(__file__).resolve().parents[1] / "gauge_invariance")
-    if directory not in sys.path:
-        sys.path.insert(0, directory)
     from .gauge_invariants import analyze_composite_bilinear, ov_factors_from_weights, qk_factors_from_weights
 
     h, g = row["n_heads"], row["n_kv_heads"]

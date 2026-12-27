@@ -1,4 +1,5 @@
-# Depends on NumPy. Provides static team comparisons and rank-controlled reader diagnostics.
+# Depends on: __future__, math, numpy.
+# Provides: diagnostics module for scry.
 from __future__ import annotations
 
 import math

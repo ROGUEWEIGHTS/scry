@@ -13,7 +13,7 @@ import unittest
 
 import numpy as np
 
-from scry import xray_cli  # Register shared safetensors helper path.
+from scry import cli  # Register shared safetensors helper path.
 from scry.inkling_math import layout
 from scry.inkling_qk_math import (
     dictionary_head_metrics,

@@ -1,4 +1,5 @@
-# NumPy geometry and bounded graph traversal for static X-ray circuit candidates.
+# Depends on: dataclasses, math, numpy.
+# Provides: NumPy geometry and bounded graph traversal for static scry circuit candidates.
 from dataclasses import dataclass
 from math import isfinite
 
@@ -160,7 +161,7 @@ def extract(nodes, root, search, reference=None):
                 edge = connection(component, nodes[target], search.min_strength)
                 if edge:
                     edges.append(edge)
-    return dict(schema="xray.circuit.v1", evidence="candidate", causal_evidence="untested",
+    return dict(schema="scry.circuit.v1", evidence="candidate", causal_evidence="untested",
                 root=root, reference=reference, search=vars(search).copy(), truncated=truncated,
                 metric="max normalized squared projected composition (per-channel isotropic mean 1 for independent fixed basis)",
                 nodes=records, edges=edges)

@@ -1,4 +1,4 @@
-# Depends on: math, re, typing, numpy, circuit_extras.py, diagnostics.py, gauge_invariants.py, xray_core.py.
+# Depends on: math, re, typing, numpy, circuit_extras.py, diagnostics.py, gauge_invariants.py, core.py.
 # Provides: safetensors layout auto-discovery, Value-Residual (v_lambda/V0) OV scanning, head-wise attention gate diagnostics, and Block AttnRes query geometry.
 """Zero-data diagnostics for modern residual & attention routing: Value Residual, Gated Attention, Block AttnRes, and custom checkpoint layouts."""
 
@@ -13,7 +13,7 @@ import numpy as np
 from .circuit_extras import energy_rank, ov_spectrum_sign
 from .diagnostics import team_evidence
 from .gauge_invariants import analyze_composite_bilinear, ov_factors_from_weights
-from .xray_core import ScalingOptions
+from .core import ScalingOptions
 
 _ATTN_PROJ_RE = re.compile(r"^(?P<prefix>.+?)\.(?P<layer>\d+)\.(?P<attn>self_attn|attn|attention)\.(?P<proj>q_proj|qkv_proj)\.weight$")
 _MLP_PROJ_RE = re.compile(r"^(?P<prefix>.+?)\.(?P<layer>\d+)\.(?P<mlp>mlp|feed_forward)\.(?P<proj>gate_proj|gate_up_proj|down_proj)\.weight$")
@@ -339,7 +339,7 @@ def make_routing_loaders(load_tensor_fn: Callable, model_dir, meta: dict) -> dic
 
 
 def attach_modern_routing_summary(report: dict, rows: list[dict], load_tensor_fn: Callable, model_dir, keys: set[str]) -> None:
-    """Attach optional Value-Residual and Block AttnRes summaries to an X-ray report."""
+    """Attach optional Value-Residual and Block AttnRes summaries to an scry report."""
     vr_sum = summarize_value_residual(rows)
     if vr_sum is not None:
         report["value_residual_summary"] = vr_sum

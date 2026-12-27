@@ -1,5 +1,5 @@
 # Depends on: json, pathlib, sys, tempfile, unittest, warnings, numpy, circuit_extras.py, hybrid_coupling.py, hybrid_routing.py, scan_routing.py, attn_mlp_graph/mlp_gauge.py.
-# Provides: regression unit tests for the 6 audited math & validation invariants across the tensor-geometry toolkit.
+# Provides: regression unit tests for the 6 audited math & validation invariants across the scry.
 """Regression unit tests for audited math, gauge-stability, and scan-validation invariants."""
 
 from __future__ import annotations

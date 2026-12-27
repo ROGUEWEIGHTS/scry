@@ -1,4 +1,5 @@
-# NumPy-only Mini schedule, cross-pass query order and ModelOpt NVFP4 block energies.
+# Depends on: numpy, scry.inkling_qk_math.
+# Provides: NumPy-only Mini schedule, cross-pass query order and ModelOpt NVFP4 block energies.
 import numpy as np
 
 from .inkling_qk_math import qk_config

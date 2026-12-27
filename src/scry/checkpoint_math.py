@@ -1,4 +1,5 @@
-# NumPy and functional_math provide paired operator sketches and scalar timelines.
+# Depends on: numpy, scry.functional_math.
+# Provides: NumPy and functional_math provide paired operator sketches and scalar timelines.
 import numpy as np
 
 from .functional_math import cosine

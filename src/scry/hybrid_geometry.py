@@ -1,5 +1,5 @@
-# Depends on: math, pathlib, sys, numpy, xray_core.py, circuit_extras.py, gauge_invariance/gauge_invariants.py, hybrid_coupling.py.
-# Provides: pure FP64 zero-data Gated DeltaNet weight-geometry analysis and unified public exports for hybrid architecture X-ray.
+# Depends on: math, pathlib, sys, numpy, core.py, circuit_extras.py, scry.gauge_invariants, hybrid_coupling.py.
+# Provides: pure FP64 zero-data Gated DeltaNet weight-geometry analysis and unified public exports for hybrid architecture scry.
 """Pure NumPy/FP64 Gated DeltaNet geometry core (re-exports coupling, indexer, readout, and prediction APIs)."""
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from .hybrid_coupling import (  # noqa: E402, F401
     scan_hybrid_bus_coupling,
     select_head_predictions,
 )
-from .xray_core import ScalingOptions, _mode2_collapse, _writer_basis  # noqa: E402
+from .core import ScalingOptions, _mode2_collapse, _writer_basis  # noqa: E402
 
 
 def _decay_profile(a_log: np.ndarray, dt_bias: np.ndarray) -> tuple[dict, np.ndarray]:

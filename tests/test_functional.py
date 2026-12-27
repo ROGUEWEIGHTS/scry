@@ -1,4 +1,5 @@
-# NumPy and unittest checks for planted equivalences and X-ray replacement replay.
+# Depends on: json, numpy, pathlib, safetensors, scry, tempfile, unittest.
+# Provides: NumPy and unittest checks for planted equivalences and scry replacement replay.
 import json
 from pathlib import Path
 import tempfile
@@ -7,7 +8,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from scry import xray_cli
+from scry import cli
 from scry.functional_components import Component
 from scry.functional_math import compare_functions, cosine, head_products, weight_cosine
 from scry.functional_compare import selector
@@ -88,15 +89,15 @@ class FunctionalTests(unittest.TestCase):
         def load(path, key):
             return weights[key]
 
-        with tempfile.TemporaryDirectory() as tmp, patch("scry.xray_cli.load_tensor_f32", load):
+        with tempfile.TemporaryDirectory() as tmp, patch("scry.cli.load_tensor_f32", load):
             root = Path(tmp)
             (root / "config.json").write_text(json.dumps(cfg))
             (root / "ids").write_text("[0,0,0,0]")
             for kind in ("heads=0", "heads=0,1", "mlp", "block"):
-                args = ["xray", "--model-dir", tmp, "--functional", "0:"+kind, "1:"+kind,
+                args = ["scry", "--model-dir", tmp, "--functional", "0:"+kind, "1:"+kind,
                         "--out", str(root/"results"), "--token-ids", str(root/"ids")]
                 with patch("sys.argv", args):
-                    xray_cli.main()
+                    cli.main()
                 result = json.loads((root/"results").read_text())
                 self.assertAlmostEqual(result["metrics"]["probe_response_cosine"], 1)
                 self.assertEqual(result["substitution"]["substitution_accuracy"], 1)
@@ -105,7 +106,7 @@ class FunctionalTests(unittest.TestCase):
             weights["model.layers.0.mlp.down_proj.weight"] = -100*np.eye(4)
             args[4:6] = ["0:mlp", "1:heads=0"]
             with patch("sys.argv", args):
-                xray_cli.main()
+                cli.main()
             result = json.loads((root/"results").read_text())
             self.assertIsNone(result["metrics"]["weight_cosine"])
             self.assertEqual(result["substitution"]["baseline_accuracy"], 0)
@@ -119,7 +120,7 @@ class FunctionalTests(unittest.TestCase):
                     value.fill(0)
             (root / "ids").write_text("[0,1,1,2,2,3]")
             with patch("sys.argv", args):
-                xray_cli.main()
+                cli.main()
             replay = json.loads((root/"results").read_text())["substitution"]
             self.assertEqual(replay["positions"], 5)
             self.assertEqual(replay["baseline_accuracy"], .4)
@@ -140,10 +141,10 @@ class FunctionalTests(unittest.TestCase):
                            "model.layers.0.mlp.up_proj.weight": matrix.copy(),
                            "model.layers.0.mlp.down_proj.weight": (matrix.T/i).copy()},
                           str(path/"model.safetensors"))
-            args = ["xray", "--model-dir", str(root/"1"), "--donor-model-dir", str(root/"2"),
+            args = ["scry", "--model-dir", str(root/"1"), "--donor-model-dir", str(root/"2"),
                     "--functional", "0:mlp", "0:mlp", "--out", str(root/"results")]
             with patch("sys.argv", args):
-                xray_cli.main()
+                cli.main()
             result = json.loads((root/"results").read_text())
             self.assertIsNone(result["metrics"]["weight_cosine"])
             self.assertAlmostEqual(result["metrics"]["probe_response_cosine"], 1)
@@ -159,7 +160,7 @@ class FunctionalTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root/"config.json").write_text(json.dumps(cfg))
-            model = Checkpoint(root, xray_cli.parse_model_config(root),
+            model = Checkpoint(root, cli.parse_model_config(root),
                                (lambda i, key: weights[key], None, None))
             subset = model.component(0, "heads", (1, 3))
             full = model.component(0, "heads", (0, 1, 2, 3))
@@ -206,7 +207,7 @@ class FunctionalTests(unittest.TestCase):
             for mode in ("default", "linear"):
                 cfg["rope_parameters"]["rope_type"] = mode
                 (root/"config.json").write_text(json.dumps(cfg))
-                meta = xray_cli.parse_model_config(root)
+                meta = cli.parse_model_config(root)
                 self.assertEqual(meta["n_kv_heads"], 2)
                 if mode == "default":
                     self.assertEqual(Checkpoint(root, meta, (None,)*3).theta, 12345)

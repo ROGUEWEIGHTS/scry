@@ -1,4 +1,5 @@
-# Depends on unittest, NumPy and toolkit modules. Tests tiny synthetic layers without weights or GPU.
+# Depends on: contextlib, io, json, numpy, pathlib, scry, unittest.
+# Provides: test_diagnostics module for scry.
 import io
 import json
 import unittest
@@ -8,10 +9,10 @@ from unittest.mock import patch
 
 import numpy as np
 
-from scry import xray_cli
+from scry import cli
 from scry.diagnostics import compare_teams, position_profile, team_evidence
 from scry.scan_layers import query_weights, scan_edges
-from scry.xray_core import scan_bus_coupling
+from scry.core import scan_bus_coupling
 
 
 class Diagnostics(unittest.TestCase):
@@ -26,7 +27,7 @@ class Diagnostics(unittest.TestCase):
                    hidden_size=16, model_type="phi3")
         fused = rng.normal(size=(32,16))
         with patch.object(Path, "read_text", return_value=json.dumps(cfg)):
-            meta = xray_cli.parse_model_config(Path("."))
+            meta = cli.parse_model_config(Path("."))
         self.assertTrue(meta["fused_qkv"])
         qkv = split_qkv(fused, meta)
         np.testing.assert_array_equal(qkv["v_proj"],fused[24:])
@@ -35,18 +36,18 @@ class Diagnostics(unittest.TestCase):
         weights = dict(o_proj=rng.normal(size=(16,16)), qkv_proj=fused, **qkv)
         def load(_, name):
             return weights[name.split(".")[-2]]
-        with patch.object(xray_cli,"parse_model_config",return_value=meta), \
-             patch.object(xray_cli,"load_tensor_f32",side_effect=load), redirect_stdout(io.StringIO()):
+        with patch.object(cli,"parse_model_config",return_value=meta), \
+             patch.object(cli,"load_tensor_f32",side_effect=load), redirect_stdout(io.StringIO()):
             opts = dict(compare=True,solver=ScalingOptions(1,1e-9))
-            report = xray_cli.run_xray(Path("."),**opts)
+            report = cli.run_scan(Path("."),**opts)
             self.assertFalse(report["scan"]["all_converged"])
             self.assertEqual(report["scan"]["solver"]["max_iter"],1)
             self.assertEqual(len(report["layers"][0]["unfinished_solves"]),8)
             self.assertEqual(report["scan"]["provisional_by_projection"],dict(o=[0],q=[0],ov=[0],qk=[0]))
             with self.assertRaisesRegex(RuntimeError, "unfinished"):
-                xray_cli.run_xray(Path("."),require_converged=True,**opts)
+                cli.run_scan(Path("."),require_converged=True,**opts)
             meta["fused_qkv"]=False
-            self.assertEqual(report["layers"],xray_cli.run_xray(Path("."),**opts)["layers"])
+            self.assertEqual(report["layers"],cli.run_scan(Path("."),**opts)["layers"])
 
     def test_pullback_controls(self):
         u = np.eye(32)[:, :4]
@@ -122,11 +123,11 @@ class Diagnostics(unittest.TestCase):
                    "k_proj": rng.normal(size=(24,40)), "v_proj": rng.normal(size=(24,40))}
         def load(_, name):
             return weights[name.split(".")[-2]]
-        with patch.object(xray_cli, "parse_model_config", return_value=meta), \
-             patch.object(xray_cli, "load_tensor_f32", side_effect=load), redirect_stdout(io.StringIO()):
+        with patch.object(cli, "parse_model_config", return_value=meta), \
+             patch.object(cli, "load_tensor_f32", side_effect=load), redirect_stdout(io.StringIO()):
             opts = dict(source_rank=4, subspace_k=2, all_edges=True, min_team_size=1)
-            plain = xray_cli.run_xray(Path("."), **opts)
-            both = xray_cli.run_xray(Path("."), compare=True, lags=(0,5), split_half_theta=10000, **opts)
+            plain = cli.run_scan(Path("."), **opts)
+            both = cli.run_scan(Path("."), compare=True, lags=(0,5), split_half_theta=10000, **opts)
             self.assertEqual(plain["kv_budget"], both["kv_budget"])
             from scry.eval_helpers import static_cliff_team
             self.assertEqual(both["scan"]["min_team_size"], 1)
@@ -140,13 +141,13 @@ class Diagnostics(unittest.TestCase):
             self.assertIn("q_vs_qk", both["layers"][0])
             self.assertEqual(both["scan"]["tested_edges"], 1)
             self.assertEqual(both["cross_layer_buses"]["L01"][0]["pullback"]["source_rank"], 4)
-            abstain = xray_cli.run_xray(Path("."), min_cliff_ratio=1e10, **opts)
+            abstain = cli.run_scan(Path("."), min_cliff_ratio=1e10, **opts)
             self.assertEqual(abstain["scan"]["untested_sources"], [1])
             self.assertEqual(abstain["cross_layer_buses"], {})
             json.dumps(both, allow_nan=False)
             meta["no_rope_layers"] = [1, 0, 1, 1]
-            with patch("scry.xray_core._writer_basis", side_effect=AssertionError):
-                skipped = xray_cli.run_xray(Path("."), top_bus_sources=0, lags=(1,), split_half_theta=10000)
+            with patch("scry.core._writer_basis", side_effect=AssertionError):
+                skipped = cli.run_scan(Path("."), top_bus_sources=0, lags=(1,), split_half_theta=10000)
             self.assertEqual([r["position_profile"]["mode"] for r in skipped["layers"]], ["NoPE", "split_half"])
             for row in both["layers"]:
                 for name in ("ov", "qk"):
@@ -158,7 +159,7 @@ class Diagnostics(unittest.TestCase):
             self.assertEqual(both["kv_budget"]["provisional_layers"], expected)
             meta["custom_rope"] = True
             with self.assertRaises(ValueError):
-                xray_cli.run_xray(Path("."), lags=(1,), split_half_theta=10000)
+                cli.run_scan(Path("."), lags=(1,), split_half_theta=10000)
 
 
 if __name__ == "__main__":

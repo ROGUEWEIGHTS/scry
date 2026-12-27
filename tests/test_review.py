@@ -1,4 +1,5 @@
-# Depends on NumPy and unittest. Reproduces scanner review counterexamples without checkpoint data.
+# Depends on: json, numpy, pathlib, scry, sys, unittest.
+# Provides: test_review module for scry.
 from pathlib import Path
 from unittest.mock import patch
 import unittest
@@ -6,15 +7,15 @@ import json
 
 import numpy as np
 
-from scry import xray_cli
+from scry import cli
 from scry.diagnostics import position_profile
-from scry.xray_core import analyze_layer_qo
-from scry.xray_core import scan_bus_coupling
+from scry.core import analyze_layer_qo
+from scry.core import scan_bus_coupling
 
 
 class ReviewTests(unittest.TestCase):
     def test_incomplete_kv_evidence(self):
-        from scry.xray_core import build_kv_budget_mask
+        from scry.core import build_kv_budget_mask
         row = dict(layer=7,n_kv_heads=2,o_m2=2.,q_m2=1.,
                    kv_groups=dict(o_max_ret=[1.,.5],o_mean_ret=[.9,.4],q_mean_ret=[.1,.5]))
         self.assertEqual(build_kv_budget_mask([row])["provisional_layers"],[7])
@@ -52,8 +53,6 @@ class ReviewTests(unittest.TestCase):
 
     def test_composite_and_rotary_nulls(self):
         import sys
-        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gauge_invariance"))
-        self.addCleanup(sys.path.pop, 0)
         import scry.gauge_invariants as gi
         for d in (8,16):
             a = np.zeros((4,d,4))
@@ -74,8 +73,6 @@ class ReviewTests(unittest.TestCase):
 
     def test_compressed_heads_against_dense(self):
         import sys
-        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gauge_invariance"))
-        self.addCleanup(sys.path.pop, 0)
         import scry.gauge_invariants as gi
         from scry.metrics import hosvd_core
         rng = np.random.default_rng(11)
@@ -100,10 +97,10 @@ class ReviewTests(unittest.TestCase):
         meta = dict(full_attention_layers=[0], custom_rope=False, rope_theta=5000000.,
                     n_heads=8, head_dim=4, n_kv_heads=2, layer_prefix="model.layers",
                     no_rope_layer_interval=4, split_gated_q=False)
-        with patch.object(xray_cli, "parse_model_config", return_value=meta), \
-             patch.object(xray_cli, "load_tensor_f32") as read:
+        with patch.object(cli, "parse_model_config", return_value=meta), \
+             patch.object(cli, "load_tensor_f32") as read:
             with self.assertRaisesRegex(ValueError, "theta"):
-                xray_cli.run_xray(Path("."), lags=(1,), split_half_theta=10000.)
+                cli.run_scan(Path("."), lags=(1,), split_half_theta=10000.)
             read.assert_not_called()
 
     def test_lags_reject_unequal_group_or_coordinate_layout(self):
@@ -133,8 +130,6 @@ class ReviewTests(unittest.TestCase):
 
     def test_factor_reversal(self):
         import sys
-        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gauge_invariance"))
-        self.addCleanup(sys.path.pop, 0)
         from scry.gauge_invariants import analyze_composite_bilinear
         rng = np.random.default_rng(10)
         a, b = rng.normal(size=(6,40,8)), rng.normal(size=(2,40,8))
@@ -146,40 +141,40 @@ class ReviewTests(unittest.TestCase):
             self.assertAlmostEqual(x[name], y[name], places=7)
 
     def test_solver_metadata(self):
-        from scry.xray_core import _mode2_collapse
+        from scry.core import _mode2_collapse
         t = np.zeros((4,4,4))
         for i in range(4):
             t[i,i,i] = 1
         t[0,1,2] = 1
-        status = _mode2_collapse(t, t.shape, 1, xray_cli.ScalingOptions(250,1e-7))[-1]["raw"]
+        status = _mode2_collapse(t, t.shape, 1, cli.ScalingOptions(250,1e-7))[-1]["raw"]
         self.assertFalse(status["converged"])
         self.assertEqual(status["stopped_reason"], "max_iter")
 
     def test_retention_with_and_without_head_compression(self):
-        from scry.xray_core import _mode2_collapse, head_core_retention
+        from scry.core import _mode2_collapse, head_core_retention
         for h in (8, 36):
             t = np.random.default_rng(h).normal(size=(h, 6, 40))
             shape = (min(32,h), 5, 20)
             raw, _, _, ret, _ = _mode2_collapse(t, shape, 7)
             np.testing.assert_allclose(ret, head_core_retention(t, shape)["retention"])
-            self.assertAlmostEqual(raw, xray_cli.ScalingOptions().fit(t, shape)["tensor_cond"])
+            self.assertAlmostEqual(raw, cli.ScalingOptions().fit(t, shape)["tensor_cond"])
 
     def test_bounded_basis_retention(self):
         bases, best = {}, []
         for i in range(6):
             row = dict(layer=i, o_m2=i, evidence={"status":"abstain" if i == 4 else "candidate"})
-            xray_cli._retain_basis(bases, best, row, np.eye(16,8), list(range(6)), 2, 2)
+            cli._retain_basis(bases, best, row, np.eye(16,8), list(range(6)), 2, 2)
         self.assertNotIn(4, bases)
         self.assertEqual([i for i in bases if bases[i].shape[1] == 8], [2,3])
         self.assertIsNone(bases[0].base)
-        xray_cli._retain_basis(bases, best, dict(layer=7), np.eye(4), [7], 0, 2)
+        cli._retain_basis(bases, best, dict(layer=7), np.eye(4), [7], 0, 2)
         self.assertNotIn(7, bases)
 
     def test_position_config(self):
         cfg = dict(hidden_size=32, num_attention_heads=4, num_hidden_layers=2,
                    partial_rotary_factor=0, no_rope_layers=[0,1])
         with patch.object(Path, "read_text", return_value=json.dumps(cfg)):
-            meta = xray_cli.parse_model_config(Path("."))
+            meta = cli.parse_model_config(Path("."))
             self.assertTrue(meta["custom_rope"])
             self.assertEqual(meta["no_rope_layers"], [0,1])
 
@@ -194,10 +189,10 @@ class ReviewTests(unittest.TestCase):
 
     def test_oversized_scan_fails_before_reading_weights(self):
         meta = dict(full_attention_layers=list(range(96)), d_model=12288, n_heads=96, n_kv_heads=8)
-        with patch.object(xray_cli, "parse_model_config", return_value=meta), \
-             patch.object(xray_cli, "load_tensor_f32") as read:
+        with patch.object(cli, "parse_model_config", return_value=meta), \
+             patch.object(cli, "load_tensor_f32") as read:
             with self.assertRaisesRegex(ValueError, "36 GiB"):
-                xray_cli.run_xray(Path("."), source_rank=6144, top_bus_sources=96)
+                cli.run_scan(Path("."), source_rank=6144, top_bus_sources=96)
             read.assert_not_called()
 
 

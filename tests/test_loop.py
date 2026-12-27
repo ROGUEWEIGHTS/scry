@@ -1,4 +1,5 @@
-# Synthetic checks for loop geometry, packed expert tensors and CLI mode isolation.
+# Depends on: contextlib, io, json, numpy, pathlib, scry, tempfile, unittest.
+# Provides: Synthetic checks for loop geometry, packed expert tensors and CLI mode isolation.
 import contextlib
 import io
 import json
@@ -9,10 +10,10 @@ from unittest.mock import patch
 
 import numpy as np
 
-from scry import xray_cli  # Registers the toolkit's shared tensor reader.
+from scry import cli  # Registers the scry shared tensor reader.
 from scry.loop_math import compare_updates, decode, routing
 from scry.loop_scan import layout, projection
-from scry.xray_options import parse_args
+from scry.options import parse_args
 
 
 class LoopTests(unittest.TestCase):
@@ -52,7 +53,7 @@ class LoopTests(unittest.TestCase):
             compare_updates([[1,2]], [[1]])
 
     def test_mode(self):
-        base = ["xray_cli.py", "--model-dir", ".", "--loop"]
+        base = ["cli.py", "--model-dir", ".", "--loop"]
         with patch("sys.argv", base + ["--token-ids", "ids.json"]):
             self.assertEqual(parse_args()[1].token_ids, Path("ids.json"))
         for flag in ["--reuse-only", "--include-mlp", "--compare"]:

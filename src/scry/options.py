@@ -1,13 +1,15 @@
-# Argparse definitions and mode validation for the unified X-ray CLI.
+# Depends on: argparse, pathlib, scry.__init__, scry.circuit_cli, scry.core.
+# Provides: Argparse definitions and mode validation for the unified `scry` CLI.
 import argparse
 from pathlib import Path
 
-from . import circuit_cli
-from .xray_core import ScalingOptions
+from . import __version__, circuit_cli
+from .core import ScalingOptions
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Zero-data 3D Tensor-Geometry X-Ray for HuggingFace LLMs.")
+    parser = argparse.ArgumentParser(prog="scry", description="Zero-data 3D tensor-geometry weight scanner for Hugging Face LLMs.")
+    parser.add_argument("--version", action="version", version=f"scry {__version__}")
     parser.add_argument("--model-dir", type=Path, help="Local HF snapshot directory containing config.json & safetensors.")
     defaults = {}
 
@@ -26,7 +28,6 @@ def parse_args():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--checkpoints", nargs="+", metavar="LABEL=PATH",
                       help="Difference ordered HF or NPZ checkpoints, or pass one trajectory.jsonl")
-    parser.add_argument("--exp4-audits", action="store_true", help="Read archived Exp4 interventions only")
     parser.add_argument("--heatmap", type=Path, help="Write offline HTML for --checkpoints")
     circuit_cli.options(parser, mode)
     mode.add_argument("--loop", action="store_true",
@@ -61,9 +62,6 @@ def parse_args():
     args = parser.parse_args()
     if bool(args.model_dir) == bool(args.checkpoints):
         parser.error("Choose either --model-dir or --checkpoints")
-    if args.exp4_audits and (not args.checkpoints or len(args.checkpoints) != 1 or
-                             not args.checkpoints[0].endswith(".jsonl") or hasattr(args, "include_mlp")):
-        parser.error("--exp4-audits requires --checkpoints trajectory.jsonl without --include-mlp")
     if args.heatmap and not args.checkpoints:
         parser.error("--heatmap requires --checkpoints")
     if args.heatmap and args.out and args.heatmap.resolve() == args.out.resolve():

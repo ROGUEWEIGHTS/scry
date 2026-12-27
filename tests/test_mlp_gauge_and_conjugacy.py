@@ -1,6 +1,6 @@
-# Depends on: io, json, math, pathlib, unittest, numpy, norm_fold.py, conjugacy_math.py, swiglu_tensor.py, xray_cli.py, functional_math.py.
-# Provides: fast synthetic CPU unit tests for Exp 8 toolkit upgrades (norm-folded mlp_gauge, conjugacy equivalence, and 3-site SwiGLU [SDW] invariant).
-"""Pure-CPU synthetic unit tests for Experiment 8 Move 3 toolkit math upgrades."""
+# Depends on: io, json, math, pathlib, unittest, numpy, norm_fold.py, conjugacy_math.py, swiglu_tensor.py, cli.py, functional_math.py.
+# Provides: fast synthetic CPU unit tests for MLP gauge & conjugacy upgrades (norm-folded mlp_gauge, conjugacy equivalence, and 3-site SwiGLU [SDW] invariant).
+"""Pure-CPU synthetic unit tests for MLP gauge & conjugacy math upgrades."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ from scry.norm_fold import (
     resolve_mlp_norm_arrays,
 )
 from scry.swiglu_tensor import analyze_swiglu_3tensor, entropic_scaling_f_theta
-from scry import xray_cli
+from scry import cli
 
 
 def _haar_orth(n: int, rng: np.random.Generator) -> np.ndarray:
@@ -41,7 +41,7 @@ def _haar_orth(n: int, rng: np.random.Generator) -> np.ndarray:
     return q * np.sign(np.diag(r))[None, :]
 
 
-class TestExp8ToolkitMath(unittest.TestCase):
+class TestMlpGaugeAndConjugacy(unittest.TestCase):
     def test_norm_folded_gemma3_recovers_hidden_planted_neurons(self):
         rng = np.random.default_rng(20260801)
         d_model, d_ff = 64, 128
@@ -187,9 +187,9 @@ class TestExp8ToolkitMath(unittest.TestCase):
             return layer_weights[l_id][name_map[parts[4]]].astype(np.float32)
 
         with patch.object(Path, "read_text", return_value=json.dumps(cfg)), \
-                patch.object(xray_cli, "load_tensor_f32", side_effect=_mock_load), \
+                patch.object(cli, "load_tensor_f32", side_effect=_mock_load), \
                 redirect_stdout(io.StringIO()):
-            out = xray_cli.run_xray(Path("."), reuse_only=True, conjugacy=True)
+            out = cli.run_scan(Path("."), reuse_only=True, conjugacy=True)
         self.assertIn("conjugacy", out["reuse"])
         joint_curve = {c["tau"]: c for c in out["reuse"]["conjugacy"]["primitives"]["joint"]["curve"]}
         self.assertEqual(joint_curve[0.8]["n_primitives_avg_linkage"], 3)
@@ -267,7 +267,7 @@ class TestExp8ToolkitMath(unittest.TestCase):
         self.assertGreater(t_s["slice_concentration"], t_r["slice_concentration"] + 0.30)
         json.dumps(m_s, allow_nan=False)
 
-    def test_xray_cli_include_mlp_loads_gemma3_norms_and_3tensor(self):
+    def test_cli_include_mlp_loads_gemma3_norms_and_3tensor(self):
         rng = np.random.default_rng(20260805)
         d_model, d_ff, n_h, n_kv, d_h = 32, 64, 4, 1, 8
         cfg = dict(
@@ -293,9 +293,9 @@ class TestExp8ToolkitMath(unittest.TestCase):
             return tensors[key]
 
         with patch.object(Path, "read_text", return_value=json.dumps(cfg)), \
-                patch.object(xray_cli, "load_tensor_f32", side_effect=_mock_load), \
+                patch.object(cli, "load_tensor_f32", side_effect=_mock_load), \
                 redirect_stdout(io.StringIO()):
-            rep = xray_cli.run_xray(Path("."), include_mlp=True, top_bus_sources=0)
+            rep = cli.run_scan(Path("."), include_mlp=True, top_bus_sources=0)
 
         mlp0 = rep["layers"][0]["mlp"]
         self.assertTrue(mlp0["norm_folded_mlp_gauge"]["gemma_unit_offset"])

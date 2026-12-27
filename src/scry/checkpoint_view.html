@@ -1,7 +1,7 @@
 <!-- Embedded checkpoint report and browser DOM provide a local timeline explorer. -->
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>Checkpoint differences · X-ray</title>
+<title>Checkpoint differences · scry</title>
 <style>
 body{margin:3vh auto;padding:0 4vw;max-width:1180px;color:#16313a;background:#fafaf6;font:16px/1.5 system-ui}
 h1{letter-spacing:-.04em;margin:.3rem 0} small{color:#126258;letter-spacing:.14em;font-weight:700}
@@ -15,7 +15,7 @@ tbody th{text-align:left;left:0}thead th{top:0;z-index:1;color:white;background:
 thead th:first-child{left:0;z-index:2;text-align:left}
 p,details{font-size:.91em}summary{cursor:pointer}li{overflow-wrap:anywhere}
 </style>
-<small>X-RAY &nbsp; / &nbsp; CHECKPOINTS</small>
+<small>SCRY &nbsp; / &nbsp; CHECKPOINTS</small>
 <h1>Checkpoint differences</h1>
 <p id="scope"></p>
 <label>Components<select id="group"><option>Overview</option><option>Heads</option><option>All</option></select></label>
@@ -37,8 +37,6 @@ function add(parent, tag, text){
   return el;
 }
 get("scope").textContent=report.scope+(report.probes?" "+report.probes+" probes · seed "+report.seed:"");
-if(report.source==="exp4_audits") get("filter").placeholder="e.g. composition";
-if(report.source==="exp4_audits") get("methods").textContent="Accuracy uses the training log evaluation. Panel accuracy uses the final 20 paired cases per panel. Loss measures the effect of zeroing each component or swapping a rank-four write projection between paired examples. Alignment uses the top four O and K directions relative to isotropy. Neuron cosines track the per-neuron product of gate, up and down norms.";
 for(const point of report.checkpoints){
   add(get("labels"),"th",point.label);
   add(get("paths"),"li",point.label+" · "+(point.audit||point.path));

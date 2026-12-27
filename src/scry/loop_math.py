@@ -1,4 +1,5 @@
-# NumPy-only E4M3FN block decoding and paired measurements for two core visits.
+# Depends on: numpy.
+# Provides: NumPy-only E4M3FN block decoding and paired measurements for two core visits.
 import numpy as np
 
 

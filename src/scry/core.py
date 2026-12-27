@@ -1,6 +1,6 @@
-# Depends on: math, pathlib, sys, typing, numpy, stretch_radar/metrics.py, arch_law/interventions.py, circuit_teams/anatomy.py, round3a_retrieval/eval_helpers.py, kv_compress/kv_scoring.py, bus_hijack/interchange.py.
-# Provides: pure zero-data 3D X-ray API (layer O_M2+Q_M2 scan, static-cliff teams, KV budget masks, and static bus coupling).
-"""Pure numerical core for the Tensor Geometry zero-data 3D LLM X-ray toolkit."""
+# Depends on: math, pathlib, sys, typing, numpy, scry.metrics, scry.interventions, scry.anatomy, scry.eval_helpers, kv_compress/kv_scoring.py, bus_hijack/interchange.py.
+# Provides: pure zero-data 3D API (layer O_M2+Q_M2 scan, static-cliff teams, KV budget masks, and static bus coupling).
+"""Pure numerical core for the Tensor Geometry zero-data 3D LLM scry."""
 
 from __future__ import annotations
 
@@ -68,7 +68,7 @@ def analyze_layer_qo(
     min_team_size: int = 3,
     solver: ScalingOptions = ScalingOptions(),
 ) -> tuple[dict, np.ndarray]:
-    """Run zero-data 3D write+read X-ray on one attention layer; return (metrics_dict, U_team)."""
+    """Run zero-data 3D write+read scry on one attention layer; return (metrics_dict, U_team)."""
     wo = np.asarray(w_o, dtype=np.float64)
     wq = np.asarray(w_q, dtype=np.float64)
     if n_heads < 4 or n_kv_heads < 1 or subspace_k < 0:

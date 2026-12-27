@@ -1,4 +1,5 @@
-# Instrument the local MLX-LM Inkling fork (including optional Goodfire QK-neuron projections).
+# Depends on: collections, contextlib, itertools, json, mlx, mlx_lm, numpy, os, pathlib, scry.inkling_math, scry.inkling_qk_math, scry.loop_math, sys.
+# Provides: Instrument the local MLX-LM Inkling fork (including optional Goodfire QK-neuron projections).
 from collections import defaultdict
 from contextlib import contextmanager
 from itertools import combinations
@@ -92,15 +93,15 @@ def install_qk_neurons(model, weights_path: Path, cfg: dict):
 
 
 def load(path):
-    # The root environment can point to a checkout without Inkling.
-    fork = Path.home() / "Projects/worktrees/mlx-lm-inkling-2-mini"
-    if (fork / "mlx_lm/models/inkling2/model.py").is_file():
-        sys.path.insert(0, str(fork))
+    import os
+    fork = os.environ.get("SCRY_MLX_LM_PATH")
+    if fork and (Path(fork) / "mlx_lm/models/inkling2/model.py").is_file():
+        sys.path.insert(0, fork)
     try:
         from mlx_lm.models.inkling2.model import Model
         from mlx_lm.utils import load_model
     except ImportError as exc:
-        raise ValueError("Inkling replay needs the MLX-LM Inkling fork on PYTHONPATH") from exc
+        raise ValueError("Inkling replay requires an Inkling-enabled mlx_lm on PYTHONPATH (or SCRY_MLX_LM_PATH)") from exc
     model, _ = load_model(path, model_config={"vision_config": None}, trust_remote_code=False)
     if not isinstance(model, Model):
         raise ValueError("Expected the MLX-LM Inkling model")

@@ -1,4 +1,5 @@
-# Depends on NumPy. Implements bias-free Llama residual components and local replacement.
+# Depends on: dataclasses, functools, numpy.
+# Provides: functional_components module for scry.
 from dataclasses import dataclass
 from functools import cached_property
 

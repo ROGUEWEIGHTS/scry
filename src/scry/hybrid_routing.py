@@ -1,4 +1,4 @@
-# Depends on: math, pathlib, sys, typing, numpy, hybrid_coupling.py, gauge_invariance/gauge_invariants.py, xray_core.py.
+# Depends on: math, pathlib, sys, typing, numpy, hybrid_coupling.py, scry.gauge_invariants, core.py.
 # Provides: O(D)-invariant cross-layer routing subspaces, directed edge enrichments (Full/Lin all 4 families), and bridge/highway graph summaries.
 """Pure NumPy/FP64 cross-layer routing primitives for hybrid Gated DeltaNet + Full-Attention models."""
 
@@ -14,7 +14,7 @@ import numpy as np
 
 from .gauge_invariants import analyze_composite_bilinear, ov_factors_from_weights  # noqa: E402
 from .hybrid_coupling import select_head_predictions  # noqa: E402
-from .xray_core import ScalingOptions  # noqa: E402
+from .core import ScalingOptions  # noqa: E402
 
 
 def _effective_rank(svs: np.ndarray) -> float:

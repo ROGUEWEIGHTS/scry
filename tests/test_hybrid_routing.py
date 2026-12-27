@@ -1,4 +1,4 @@
-# Depends on: contextlib, io, json, math, pathlib, sys, tempfile, unittest, numpy, safetensors.numpy, hybrid_routing.py, scan_hybrid.py, scan_routing.py, test_hybrid_geometry.py, xray_core.py.
+# Depends on: contextlib, io, json, math, pathlib, sys, tempfile, unittest, numpy, safetensors.numpy, hybrid_routing.py, scan_hybrid.py, scan_routing.py, test_hybrid_geometry.py, core.py.
 # Provides: fast pure-CPU unit tests for O(D) invariance, planted 3-hop hybrid highway recovery, and end-to-end two-pass streaming CLI routing scans.
 """Fast pure-CPU synthetic unit tests for hybrid_routing.py and scan_routing.py."""
 
@@ -27,7 +27,7 @@ from scry.hybrid_routing import (  # noqa: E402
 from scry import scan_hybrid  # noqa: E402
 from scry import scan_routing  # noqa: E402
 from test_hybrid_geometry import _write_bf16_safetensors, _write_synthetic_tokenizer  # noqa: E402
-from scry.xray_core import ScalingOptions  # noqa: E402
+from scry.core import ScalingOptions  # noqa: E402
 
 
 def _make_routing_checkpoint(

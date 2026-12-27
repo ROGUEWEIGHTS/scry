@@ -1,4 +1,4 @@
-# Depends on: argparse, datetime, gc, hashlib, json, pathlib, resource, sys, time, numpy, safetensors, tokenizers (optional), diagnostics.py, hybrid_geometry.py, xray_core.py, semantic_mixt/io_safetensors.py.
+# Depends on: __future__, argparse, datetime, gc, hashlib, json, pathlib, resource, sys, time, numpy, safetensors, tokenizers (optional), scry.{__init__,core,diagnostics,hybrid_geometry,io_safetensors}.
 # Provides: low-RAM CPU-only CLI scanner for hybrid Gated DeltaNet + full-attention + sparse-indexer checkpoints and SHA-256-sealed blind head predictions.
 """CPU-only streaming CLI scanner for hybrid Gated DeltaNet + full-attention HuggingFace checkpoints."""
 
@@ -25,7 +25,8 @@ from .hybrid_geometry import (  # noqa: E402
     orthonormal_row_basis, prepare_indexer_readers, scan_hybrid_bus_coupling, select_head_predictions,
 )
 from .io_safetensors import _read_header, load_tensor_f32  # noqa: E402
-from .xray_core import ScalingOptions  # noqa: E402
+from . import __version__
+from .core import ScalingOptions  # noqa: E402
 
 
 def _peak_rss_mb() -> float:
@@ -360,7 +361,8 @@ def run_hybrid_scan(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Zero-data 3D Hybrid Geometry Scanner (Gated DeltaNet + Full Attn).")
+    parser = argparse.ArgumentParser(prog="scry-hybrid", description="Zero-data 3D Hybrid Geometry Scanner (Gated DeltaNet + Full Attn).")
+    parser.add_argument("--version", action="version", version=f"scry {__version__}")
     parser.add_argument("--model-dir", type=Path, required=True)
     parser.add_argument("--out", type=Path, default=None)
     parser.add_argument("--max-iter", type=int, default=ScalingOptions().max_iter)

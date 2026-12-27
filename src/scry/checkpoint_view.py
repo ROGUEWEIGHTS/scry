@@ -1,4 +1,5 @@
-# Standard-library renderer for a self-contained X-ray checkpoint heatmap.
+# Depends on: json, pathlib.
+# Provides: Standard-library renderer for a self-contained scry checkpoint heatmap.
 import json
 from pathlib import Path
 

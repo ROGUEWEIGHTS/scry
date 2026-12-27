@@ -1,4 +1,5 @@
-# Depends on NumPy. Measures residual updates and local operators on paired synthetic contexts.
+# Depends on: numpy, scry.conjugacy_math.
+# Provides: functional_math module for scry.
 import numpy as np
 
 
