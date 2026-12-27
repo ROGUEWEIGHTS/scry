@@ -1,8 +1,6 @@
-# Depends on: json, math, numpy, pathlib, safetensors, scry.cohomological_spectral, scry.functional_math, scry.glm_layout, scry.inkling_math, scry.inkling_scan, scry.inkling_trace, scry.io_safetensors, scry.loop_math, scry.loop_trace, sys.
+# Depends on: json, numpy, pathlib, safetensors, scry.cohomological_spectral, scry.functional_math, scry.glm_layout, scry.inkling_math, scry.inkling_scan, scry.inkling_trace, scry.io_safetensors, scry.loop_math, scry.loop_trace.
 # Provides: Dispatch scry core scans and optional token replay for GLM Loop, Inkling Mini, and LoomVResLoopPlus GeoQ4 looped checkpoints (with resolvent holomorphy, Euler log-det, and canonical loop height).
 import json
-import math
-import sys
 from pathlib import Path
 
 import numpy as np
@@ -146,6 +144,8 @@ def _scan_loom_vresloop(path: Path) -> dict:
 
 def run(path, tokens):
     if ((path / "config_geoq4.json").is_file() and (path / "weights_geoq4.safetensors").is_file()) or list(path.glob("weights_LoomVResLoop*.safetensors")):
+        if tokens is not None:
+            raise ValueError("--token-ids is not supported for pure-CPU LoomVResLoop checkpoints")
         return _scan_loom_vresloop(path)
     config = json.loads((path / "config.json").read_text())
     report = layout(config)

@@ -120,10 +120,14 @@ class Tracking(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)/"nested"/"trace.json"
             argv = ["track_subspace.py", "--model-dir", tmp, "--heads", "0", "--out", str(out)]
-            with patch("sys.argv", argv), patch.object(track_subspace, "run", return_value={}), \
-                    patch.object(track_subspace, "summary", return_value=[]), patch("builtins.print"):
+            with patch("sys.argv", argv), patch.object(track_subspace, "run", return_value={"ok": True}) as mock_run, \
+                    patch.object(track_subspace, "summary", return_value=["line1"]), patch("builtins.print") as mock_print:
                 track_subspace.main()
-            self.assertEqual(json.loads(out.read_text()), {})
+            self.assertEqual(json.loads(out.read_text()), {"ok": True})
+            parsed = mock_run.call_args.args[0]
+            self.assertEqual(parsed.heads, [0])
+            self.assertEqual(parsed.out, out)
+            mock_print.assert_called_once_with("line1", sep="\n")
 
     def test_cli_sources(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -150,7 +154,10 @@ class Tracking(unittest.TestCase):
             self.assertEqual(manual["layers"], auto["layers"])
             self.assertEqual(manual["layers"], saved["layers"])
             self.assertEqual(saved["nodes"]["s0"]["write_layers"], [0])
-            self.assertIn("dimensions [1]", next(track_subspace.summary(auto)))
+            summary_lines = list(track_subspace.summary(auto))
+            self.assertGreaterEqual(len(summary_lines), 3)
+            self.assertIn("dimensions [1]", summary_lines[0])
+            self.assertTrue(any("L01" in ln or "layer" in ln.lower() for ln in summary_lines))
 
 
 if __name__ == "__main__":

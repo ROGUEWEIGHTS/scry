@@ -108,16 +108,20 @@ class Checkpoints(unittest.TestCase):
         out, view = self.root/"out", self.root/"view"
         self.invoke("--checkpoints", path, "--include-mlp", "--out", out, "--heatmap", view)
         self.assertEqual(json.loads(out.read_text())["series"]["Accuracy sum"]["delta_previous"], [None, 1])
-        self.assertNotIn("/*DATA*/", view.read_text())
-        with redirect_stderr(io.StringIO()):
-            with self.assertRaises(SystemExit):
-                self.invoke("--checkpoints", path, "--out", out)
-            path.write_text(path.read_text().replace('"sha256": "', '"sha256": "bad'))
-            with self.assertRaises(SystemExit):
-                self.invoke("--checkpoints", path)
-            np.savez(self.root/"2.npz", config=json.dumps(dict(self.cfg, crossed_layers=[0])))
-            with self.assertRaises(SystemExit):
-                self.invoke("--checkpoints", f"a={self.root}/0.npz", f"b={self.root}/2.npz")
+        html = view.read_text()
+        self.assertNotIn("/*DATA*/", html)
+        from scry.checkpoint_view import render as render_view
+        self.assertIn("\\u003c/script>", render_view({"title": "</script>"}))
+        for expected_msg, action in (
+            ("fresh output path", lambda: self.invoke("--checkpoints", path, "--out", out)),
+            ("hash mismatch", lambda: (path.write_text(path.read_text().replace('"sha256": "', '"sha256": "bad')), self.invoke("--checkpoints", path))),
+            ("Incompatible", lambda: (np.savez(self.root/"2.npz", config=json.dumps(dict(self.cfg, crossed_layers=[0]))), self.invoke("--checkpoints", f"a={self.root}/0.npz", f"b={self.root}/2.npz"))),
+        ):
+            err = io.StringIO()
+            with redirect_stderr(err), self.assertRaises(SystemExit) as ctx:
+                action()
+            self.assertNotEqual(ctx.exception.code, 0)
+            self.assertIn(expected_msg.lower(), err.getvalue().lower())
 
     def test_concurrent_output(self):
         out = self.root/"out"

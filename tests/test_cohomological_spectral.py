@@ -47,6 +47,13 @@ class TestCohomologicalSpectral(unittest.TestCase):
         self.assertFalse(aud["perturbations"][1]["holomorphic_unit_disk"])
         self.assertFalse(aud["stacked_holomorphic_unit_disk"])
 
+        # Exact pole on z_eval must yield JSON-safe None (never inf)
+        import json
+        pole_aud = resolvent_holomorphy_audit(np.diag([2.0, 0.3]), z_eval=(0.5, 0.8))
+        self.assertIsNone(pole_aud["log_dynamical_zeta"]["z_0.50"])
+        self.assertIsNotNone(pole_aud["log_dynamical_zeta"]["z_0.80"])
+        json.dumps(pole_aud, allow_nan=False)
+
     def test_layer_euler_logdet_detects_bottleneck(self) -> None:
         rng = np.random.default_rng(11)
         ops = []
@@ -59,7 +66,7 @@ class TestCohomologicalSpectral(unittest.TestCase):
                 ops.append(rng.standard_normal((8, 8)) * 0.35)
         res = layer_euler_logdet_spectrum(ops)
         self.assertEqual(res["n_layers"], 6)
-        self.assertIn(3, res["bottleneck_layers"])
+        self.assertEqual(res["bottleneck_layers"], [3])
 
     def test_canonical_loop_height_constant_on_contractive_map(self) -> None:
         rng = np.random.default_rng(19)
@@ -105,29 +112,62 @@ class TestCohomologicalSpectral(unittest.TestCase):
         eigs = np.linalg.eigvalsh(k_mat)
         self.assertGreater(float(eigs[0]), 0.0)
 
-    def test_loop_scan_dispatches_loom_geoq4_checkpoint_pure_cpu(self) -> None:
+    def test_loop_scan_dispatches_loom_geoq4_and_fp32_checkpoints_pure_cpu(self) -> None:
         import json
         from pathlib import Path
         import tempfile
         from safetensors.numpy import save_file
-        from scry.loop_scan import run as loop_scan_run
+        from scry.loop_scan import _unpack_affine_q4, run as loop_scan_run
+
+        def _pack_q4(w: np.ndarray, gs: int = 32):
+            rows, cols = w.shape
+            w_g = w.reshape(rows, cols // gs, gs)
+            lo = w_g.min(axis=-1, keepdims=True)
+            hi = w_g.max(axis=-1, keepdims=True)
+            sc = np.maximum((hi - lo) / 15.0, 1e-6)
+            q = np.clip(np.round((w_g - lo) / sc), 0, 15).astype(np.uint32).reshape(rows, cols // 8, 8)
+            shifts = np.arange(0, 32, 4, dtype=np.uint32)
+            packed = np.bitwise_or.reduce(q << shifts, axis=-1).astype(np.uint32)
+            return packed, sc[..., 0].astype(np.float32), lo[..., 0].astype(np.float32)
 
         rng = np.random.default_rng(99)
         d, n_h, n_kv = 64, 4, 2
+        wo0 = (rng.standard_normal((d, d)) * 0.08).astype(np.float32)
+        pk, sc, bi = _pack_q4(wo0, gs=32)
+        np.testing.assert_allclose(_unpack_affine_q4(pk, sc, bi, bits=4, group_size=32), wo0, atol=0.04)
+
         with tempfile.TemporaryDirectory() as td:
-            p = Path(td)
+            p = Path(td) / "geoq4"
+            p.mkdir()
             cfg = {"cfg": {"d_model": d, "n_heads": n_h, "n_kv_heads": n_kv, "core_layers": 2, "k_eval_loops": 4}, "geoq4": {"bits": 4, "group_size": 32}}
             (p / "config_geoq4.json").write_text(json.dumps(cfg))
-            tensors = {}
-            for li in range(2):
-                tensors[f"core.{li}.attn.o_proj.weight"] = (rng.standard_normal((d, d)) * 0.08).astype(np.float32)
-                tensors[f"core.{li}.attn.v_proj.weight"] = (rng.standard_normal((d // 2, d)) * 0.08).astype(np.float32)
+            tensors = {
+                "core.0.attn.o_proj.weight": pk, "core.0.attn.o_proj.scales": sc, "core.0.attn.o_proj.biases": bi,
+                "core.0.attn.v_proj.weight": (rng.standard_normal((d // 2, d)) * 0.08).astype(np.float32),
+                "core.1.attn.o_proj.weight": (rng.standard_normal((d, d)) * 0.08).astype(np.float32),
+                "core.1.attn.v_proj.weight": (rng.standard_normal((d // 2, d)) * 0.08).astype(np.float32),
+            }
             save_file(tensors, str(p / "weights_geoq4.safetensors"))
             rep = loop_scan_run(p, None)
             self.assertEqual(rep["model"], "loom_vres_loop_geoq4")
             self.assertTrue(rep["resolvent_holomorphy"]["holomorphic_unit_disk"])
             self.assertEqual(rep["layer_euler_logdet"]["n_layers"], 2)
             self.assertTrue(rep["canonical_loop_height"]["contractive"])
+            json.dumps(rep, allow_nan=False)
+            with self.assertRaises(ValueError):
+                loop_scan_run(p, [1, 2, 3])
+
+            p_fp = Path(td) / "fp32"
+            p_fp.mkdir()
+            (p_fp / "result_LoomVResLoopPlus.json").write_text(json.dumps(cfg))
+            fp_tensors = {
+                "core.0.attn.o_proj.weight": wo0, "core.0.attn.v_proj.weight": tensors["core.0.attn.v_proj.weight"],
+                "core.1.attn.o_proj.weight": tensors["core.1.attn.o_proj.weight"], "core.1.attn.v_proj.weight": tensors["core.1.attn.v_proj.weight"],
+            }
+            save_file(fp_tensors, str(p_fp / "weights_LoomVResLoopPlus.safetensors"))
+            rep_fp = loop_scan_run(p_fp, None)
+            self.assertEqual(rep_fp["model"], "loom_vres_loop_fp32")
+            json.dumps(rep_fp, allow_nan=False)
 
 
 if __name__ == "__main__":

@@ -11,7 +11,7 @@ import numpy as np
 
 from scry import cli
 from scry.diagnostics import compare_teams, position_profile, team_evidence
-from scry.scan_layers import query_weights, scan_edges
+from scry.scan_layers import scan_edges
 from scry.core import scan_bus_coupling
 
 
@@ -30,10 +30,15 @@ class Diagnostics(unittest.TestCase):
             meta = cli.parse_model_config(Path("."))
         self.assertTrue(meta["fused_qkv"])
         qkv = split_qkv(fused, meta)
-        np.testing.assert_array_equal(qkv["v_proj"],fused[24:])
+        np.testing.assert_array_equal(qkv["q_proj"], fused[:16])
+        np.testing.assert_array_equal(qkv["k_proj"], fused[16:24])
+        np.testing.assert_array_equal(qkv["v_proj"], fused[24:])
         with self.assertRaises(ValueError):
-            split_qkv(fused[:-1],meta)
-        weights = dict(o_proj=rng.normal(size=(16,16)), qkv_proj=fused, **qkv)
+            split_qkv(fused[:-1], meta)
+        with self.assertRaises(ValueError):
+            split_qkv(fused, {**meta, "split_gated_q": True})
+        weights = dict(o_proj=rng.normal(size=(16, 16)), qkv_proj=fused,
+                       q_proj=fused[:16], k_proj=fused[16:24], v_proj=fused[24:])
         def load(_, name):
             return weights[name.split(".")[-2]]
         with patch.object(cli,"parse_model_config",return_value=meta), \
@@ -110,12 +115,8 @@ class Diagnostics(unittest.TestCase):
         with self.assertRaises(ValueError):
             position_profile(q, k, 4, 2, [-1], 1.)
 
-    def test_gated_query(self):
-        meta = dict(n_heads=4, head_dim=4, d_model=8, split_gated_q=True)
-        q = np.arange(32*8).reshape(32,8)
-        self.assertTrue(np.array_equal(query_weights(q, meta), q.reshape(4,8,8)[:,:4].reshape(16,8)))
-
     def test_scan_report(self):
+        from scry.metrics import ScalingOptions
         rng = np.random.default_rng(5)
         meta = dict(full_attention_layers=[1, 3], n_heads=4, n_kv_heads=2, head_dim=12, d_model=40,
                     layer_prefix="model.layers", split_gated_q=False, no_rope_layer_interval=4, custom_rope=False)
@@ -125,7 +126,8 @@ class Diagnostics(unittest.TestCase):
             return weights[name.split(".")[-2]]
         with patch.object(cli, "parse_model_config", return_value=meta), \
              patch.object(cli, "load_tensor_f32", side_effect=load), redirect_stdout(io.StringIO()):
-            opts = dict(source_rank=4, subspace_k=2, all_edges=True, min_team_size=1)
+            fast_solver = ScalingOptions(40, 1e-4)
+            opts = dict(source_rank=4, subspace_k=2, all_edges=True, min_team_size=1, solver=fast_solver)
             plain = cli.run_scan(Path("."), **opts)
             both = cli.run_scan(Path("."), compare=True, lags=(0,5), split_half_theta=10000, **opts)
             self.assertEqual(plain["kv_budget"], both["kv_budget"])
@@ -147,7 +149,7 @@ class Diagnostics(unittest.TestCase):
             json.dumps(both, allow_nan=False)
             meta["no_rope_layers"] = [1, 0, 1, 1]
             with patch("scry.core._writer_basis", side_effect=AssertionError):
-                skipped = cli.run_scan(Path("."), top_bus_sources=0, lags=(1,), split_half_theta=10000)
+                skipped = cli.run_scan(Path("."), top_bus_sources=0, lags=(1,), split_half_theta=10000, solver=fast_solver)
             self.assertEqual([r["position_profile"]["mode"] for r in skipped["layers"]], ["NoPE", "split_half"])
             for row in both["layers"]:
                 for name in ("ov", "qk"):

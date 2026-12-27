@@ -1,9 +1,11 @@
-# Depends on: json, tempfile, unittest, pathlib, numpy, safetensors.numpy, scry.
+# Depends on: contextlib, io, json, tempfile, unittest, pathlib, numpy, safetensors.numpy, scry.
 # Provides: pure-CPU unit tests for header layout discovery, attention norm folding, Value-Residual OV scanning, attention gates, and Block AttnRes geometry.
 """Pure-CPU unit tests for modern routing diagnostics and layout auto-discovery in scry."""
 
 from __future__ import annotations
 
+from contextlib import redirect_stdout
+import io
 import json
 from pathlib import Path
 import tempfile
@@ -14,6 +16,7 @@ from safetensors.numpy import save_file
 
 from scry.gauge_transforms import sample_haar_orthogonal
 from scry.io_safetensors import list_tensor_keys
+from scry.metrics import ScalingOptions
 from scry.modern_routing import (
     analyze_attn_gate,
     analyze_block_attn_res,
@@ -135,11 +138,15 @@ class TestModernRouting(unittest.TestCase):
         wo[:, 0:d_h] = q_orth            # H0: pure +I copy off V0
         wo[:, d_h : 2 * d_h] = -q_orth   # H1: pure -I suppress off V0
 
-        vr = analyze_value_residual_layer(v0, wo, 1.7, n_h, n_kv, compare=True, unit_composites=True)
+        vr = analyze_value_residual_layer(
+            v0, wo, 1.7, n_h, n_kv, compare=True, unit_composites=True,
+            solver=ScalingOptions(max_iter=200, tol=1e-6),
+        )
         self.assertAlmostEqual(vr["effective_v0_share"], 1.0 / (1.0 + np.exp(-1.7)), places=5)
         self.assertIn(0, vr["v0_copy_heads"])
         self.assertIn(1, vr["v0_suppress_heads"])
-        self.assertIn("ov_v0", vr)
+        self.assertTrue(vr["ov_v0"]["unit_normalized"])
+        self.assertEqual(len(vr["ov_v0"]["retention"]), n_h)
 
         rows = [
             {"layer": 1, "value_residual": {"effective_v0_share": 0.02, "v0_copy_heads": [], "v0_suppress_heads": []}},
@@ -223,11 +230,12 @@ class TestModernRouting(unittest.TestCase):
             self.assertEqual(meta["layer_prefix"], "inner.layers")
             self.assertEqual(meta["attn_subpath"], "attn")
 
-            report = run_scan(
-                mdir, budget=0.5, policy="unit_ov_qk", top_bus_sources=2, subspace_k=4,
-                source_rank=8, compare=True, unit_composites=True, include_mlp=True,
-                fold_attn_norms=True, min_team_size=2,
-            )
+            with redirect_stdout(io.StringIO()):
+                report = run_scan(
+                    mdir, budget=0.5, policy="unit_ov_qk", top_bus_sources=2, subspace_k=4,
+                    source_rank=8, compare=True, unit_composites=True, include_mlp=True,
+                    fold_attn_norms=True, min_team_size=2, solver=ScalingOptions(max_iter=100, tol=1e-5),
+                )
             self.assertEqual(len(report["layers"]), 3)
             self.assertTrue(report["layers"][0]["attn_norms"]["folded"])
             self.assertIn("attn_gate", report["layers"][0])

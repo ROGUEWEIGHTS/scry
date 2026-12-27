@@ -161,8 +161,16 @@ class InklingQKTests(unittest.TestCase):
             st = Path(tmp) / "qk_neurons.safetensors"
             _write_safetensors_bf16(st, tensors)
             scanned = scan_qk_layer(st, 0)
-            self.assertEqual(len(scanned["q"]["dec_erank_per_head"]), n_qh)
+            def _bf16_rt(a: np.ndarray) -> np.ndarray:
+                u = a.astype(np.float32).view(np.uint32)
+                return ((u >> 16) << 16).view(np.float32)
+            ref_q = dictionary_head_metrics(_bf16_rt(tensors["layers.0.wq"]), _bf16_rt(tensors["layers.0.dec_q"]))
+            ref_k = dictionary_head_metrics(_bf16_rt(tensors["layers.0.wk"]), _bf16_rt(tensors["layers.0.dec_k"]))
+            np.testing.assert_allclose(scanned["q"]["dec_erank_per_head"], ref_q["dec_erank_per_head"], rtol=1e-5, atol=1e-5)
+            np.testing.assert_allclose(scanned["k"]["dec_erank_per_head"], ref_k["dec_erank_per_head"], rtol=1e-5, atol=1e-5)
+            self.assertAlmostEqual(scanned["q"]["enc_erank_mean"], ref_q["enc_erank_mean"], places=4)
             self.assertEqual(len(scanned["coupling"]["coupling_erank_per_head"]), n_qh)
+            self.assertTrue(np.all(np.isfinite(scanned["coupling"]["coupling_erank_per_head"])))
 
     def test_mlx_parity_and_install(self):
         try:
@@ -219,9 +227,18 @@ class InklingQKTests(unittest.TestCase):
             install_qk_neurons(dummy_model, st, cfg)
             self.assertIsInstance(dummy_attn.q_proj, QKNeuronProjection)
             self.assertIsInstance(dummy_attn.k_proj, QKNeuronProjection)
-            y = dummy_attn.q_proj(mx.ones((1, 3, d_in), dtype=mx.bfloat16))
-            mx.eval(y)
-            self.assertEqual(tuple(y.shape), (1, 3, nh * hd))
+            x_bf = mx.ones((1, 3, d_in), dtype=mx.bfloat16)
+            yq = dummy_attn.q_proj(x_bf)
+            yk = dummy_attn.k_proj(x_bf)
+            mx.eval(yq, yk)
+            self.assertEqual(tuple(yq.shape), (1, 3, nh * hd))
+            self.assertEqual(tuple(yk.shape), (1, 3, n_kvh * hd))
+            self.assertEqual(yq.dtype, mx.bfloat16)
+            self.assertEqual(yk.dtype, mx.bfloat16)
+            ref_yq, _ = qk_neuron_forward_np(np.ones((1, 3, d_in), dtype=np.float32), wq, bq, dec_q)
+            ref_yk, _ = qk_neuron_forward_np(np.ones((1, 3, d_in), dtype=np.float32), wk, bk, dec_k)
+            np.testing.assert_allclose(np.array(yq.astype(mx.float32)), ref_yq, atol=2e-2, rtol=2e-2)
+            np.testing.assert_allclose(np.array(yk.astype(mx.float32)), ref_yk, atol=2e-2, rtol=2e-2)
 
 
 if __name__ == "__main__":

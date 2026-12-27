@@ -62,7 +62,8 @@ class TestActConditionAttn(unittest.TestCase):
         self.assertEqual(s1["cond_sign"], s2["cond_sign"])
         self.assertEqual(s1["static_sign"], s2["static_sign"])
 
-        # For conditioned_head_scores, pure residual rotation Q (without changing W_O/W_V balance) keeps all metrics invariant.
+        # For conditioned_head_scores, pure residual rotation Q keeps ALL fields invariant;
+        # simultaneous O(D) x GL(d_h) keeps OV/QK/unit-retention fields exact while static_o_* / *_unit_ov_frob stay O(D)-only.
         wo_q = q_rot @ wo
         wv_q = wv @ q_rot.T
         act_rms = rng.uniform(0.1, 1.5, size=n_heads)
@@ -72,9 +73,16 @@ class TestActConditionAttn(unittest.TestCase):
             "cond_ov_frob", "cond_unit_ov_frob", "cond_ov_spec_conc", "cond_ov_eff_rank",
             "cond_unit_ov_ret", "cond_qk_frob", "cond_qk_spec_conc", "cond_qk_eff_rank",
             "cond_ov_qk_joint", "static_ov_frob", "static_unit_ov_frob", "static_ov_spec_conc",
-            "static_unit_ov_ret", "static_o_frob", "static_o_ret", "static_qk_eff_rank",
+            "static_ov_eff_rank", "static_unit_ov_ret", "static_o_frob", "static_o_ret", "static_qk_eff_rank",
         ):
             np.testing.assert_allclose(h1[key], h2[key], rtol=1e-10, atol=1e-10)
+        h_gl = conditioned_head_scores(wq2, wk2, wv2, wo2, sx2, act_head_rms=act_rms, n_heads=n_heads, n_kv_heads=n_kv)
+        for key in (
+            "cond_ov_frob", "cond_ov_spec_conc", "cond_ov_eff_rank", "cond_unit_ov_ret",
+            "cond_qk_frob", "cond_qk_spec_conc", "cond_qk_eff_rank", "cond_ov_qk_joint",
+            "static_ov_frob", "static_ov_spec_conc", "static_ov_eff_rank", "static_unit_ov_ret", "static_qk_eff_rank",
+        ):
+            np.testing.assert_allclose(h1[key], h_gl[key], rtol=1e-10, atol=1e-10)
 
     def test_planted_anisotropic_brake_counterexample(self) -> None:
         """OV = -I on 8D active manifold (true brake), +2*I on orthogonal 24D dead subspace."""

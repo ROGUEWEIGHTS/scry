@@ -227,7 +227,7 @@ def conditioned_head_scores(
         "static_ov_eff_rank": s_ov_e, "static_unit_ov_ret": [float(x) for x in s_uov_ret],
         "static_o_frob": s_o_f, "static_o_ret": [float(x) for x in s_o_ret],
         "static_qk_eff_rank": [float(x) for x in qk_st["head_eff_rank"]],
-        "gauge_invariance": "exact_O(D)_GL(d_h)",
+        "gauge_invariance": "exact_O(D)_all__exact_GL(d_h)_ov_qk_and_unit_ret",
     }
     if act_head_rms is not None:
         rms = np.asarray(act_head_rms, dtype=np.float64)

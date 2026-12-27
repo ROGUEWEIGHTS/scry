@@ -48,6 +48,8 @@ class Qwen4Tests(unittest.TestCase):
         reference = (self.x @ raw.T).reshape(3, 16, 8)[:, :, :4].reshape(3, 64)
         np.testing.assert_allclose(self.x @ q.T, reference, rtol=0, atol=1e-12)
         self.assertFalse(np.array_equal(q, raw[:64]))
+        ungated = {**self.parse(), "split_gated_q": False}
+        np.testing.assert_array_equal(query_weights(raw[:64], ungated), raw[:64])
 
     def test_gate_only_change(self):
         # Exceed the 32-wide core so retention can select an edge source instead of tying.
@@ -57,7 +59,7 @@ class Qwen4Tests(unittest.TestCase):
         for name, w in self.weights.items():
             self.weights[name] = rng.normal(size=(40, 64) if name == "o_proj" else (w.shape[0], 40))
         opts = dict(compare=True, unit_composites=True, all_edges=True, source_rank=8,
-                    subspace_k=4, policy="unit_ov_qk")
+                    subspace_k=4, policy="unit_ov_qk", solver=cli.ScalingOptions(50, 1e-5))
         def gated_output():
             gate = (self.x @ self.weights["q_proj"].T).reshape(3, 16, 8)[:, :, 4:]
             return (1 / (1 + np.exp(-gate.reshape(3, 64)))) @ self.weights["o_proj"].T

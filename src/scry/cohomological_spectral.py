@@ -64,14 +64,13 @@ def resolvent_holomorphy_audit(
     mags = np.abs(eigs)
     rho = float(np.max(mags)) if mags.size else 0.0
     pole_margin = 1.0 - rho
-    eye = np.eye(m.shape[0], dtype=np.complex128)
 
-    log_zeta: dict[str, float] = {}
+    log_zeta: dict[str, float | None] = {}
     for z in z_eval:
         zf = float(z)
         factors = np.abs(1.0 - zf * eigs)
         if np.any(factors <= 1e-15):
-            log_zeta[f"z_{zf:.2f}"] = float("inf")
+            log_zeta[f"z_{zf:.2f}"] = None
         else:
             log_zeta[f"z_{zf:.2f}"] = float(-np.sum(np.log(factors)))
 
@@ -146,11 +145,9 @@ def layer_euler_logdet_spectrum(
         log_vol = 0.5 * float(np.sum(np.log1p(e_sq)))
         log_vols.append(log_vol)
 
-        eye = np.eye(m.shape[0], dtype=np.complex128)
         eigs = np.linalg.eigvals(m)
         rho = float(np.max(np.abs(eigs))) if eigs.size else 0.0
         scale_norm = max(rho, 1.0)
-        m_norm = m / scale_norm
         local_z: dict[str, float] = {}
         eigs_norm = eigs / scale_norm
         for z in z_vals:

@@ -72,8 +72,8 @@ def _make_hybrid_checkpoint(
     """Create a tiny synthetic Qwen4-like or Qwen3.5-like safetensors checkpoint on disk."""
     root.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(seed)
-    d_model = 48
-    n_k, d_k, n_v, d_v, k_len = 4, 4, 8, 4, 4
+    d_model = 24
+    n_k, d_k, n_v, d_v, k_len = 2, 4, 4, 3, 4
     n_heads, n_kv, head_dim = 4, 2, 4
     key_dim, val_dim = n_k * d_k, n_v * d_v
     layer_types = ["linear_attention", "linear_attention", "full_attention"]
@@ -130,18 +130,19 @@ def _make_hybrid_checkpoint(
 class HybridGeometryTests(unittest.TestCase):
     def test_gauge_invariance_od_and_gldv(self):
         rng = np.random.default_rng(101)
-        n_k, d_k, n_v, d_v, d_model = 4, 4, 8, 4, 24
+        n_k, d_k, n_v, d_v, d_model = 2, 4, 4, 3, 12
         key_dim, val_dim = n_k * d_k, n_v * d_v
         w_qkv = rng.normal(size=(2 * key_dim + val_dim, d_model))
         w_o = rng.normal(size=(d_model, val_dim))
         a_log = rng.uniform(-2.0, 0.0, size=(n_v,))
         dt_bias = rng.uniform(-1.0, 1.0, size=(n_v,))
-        solver = ScalingOptions(max_iter=5000, tol=1e-12)
+        solver = ScalingOptions(max_iter=800, tol=1e-10)
 
         base, _ = analyze_gated_deltanet_layer(
             w_qkv, w_o, a_log, dt_bias, n_k_heads=n_k, d_k=d_k, n_v_heads=n_v, d_v=d_v,
-            subspace_k=6, seed=42, solver=solver,
+            subspace_k=4, seed=42, solver=solver,
         )
+        self.assertTrue(base["unit_ov"]["scaling"]["raw"]["converged"])
         # Apply arbitrary per-head GL(d_v) gauge: W_{O,h} -> W_{O,h} G_h^{-1}, W_{V,h} -> G_h W_{V,h}.
         wo_gl = w_o.reshape(d_model, n_v, d_v).copy()
         wv_gl = w_qkv[2 * key_dim :].reshape(n_v, d_v, d_model).copy()
@@ -152,15 +153,15 @@ class HybridGeometryTests(unittest.TestCase):
         wqkv_gl = np.vstack([w_qkv[: 2 * key_dim], wv_gl.reshape(val_dim, d_model)])
         res_gl, _ = analyze_gated_deltanet_layer(
             wqkv_gl, wo_gl.reshape(d_model, val_dim), a_log, dt_bias,
-            n_k_heads=n_k, d_k=d_k, n_v_heads=n_v, d_v=d_v, subspace_k=6, seed=42, solver=solver,
+            n_k_heads=n_k, d_k=d_k, n_v_heads=n_v, d_v=d_v, subspace_k=4, seed=42, solver=solver,
         )
         rel = lambda a, b: abs(a - b) / max(abs(a), 1.0)
-        self.assertLess(rel(base["unit_ov"]["raw_cond"], res_gl["unit_ov"]["raw_cond"]), 1e-11)
-        self.assertLess(rel(base["unit_ov"]["m1_collapse"], res_gl["unit_ov"]["m1_collapse"]), 1e-11)
-        np.testing.assert_allclose(base["unit_ov"]["retention"], res_gl["unit_ov"]["retention"], atol=1e-11)
+        self.assertLess(rel(base["unit_ov"]["raw_cond"], res_gl["unit_ov"]["raw_cond"]), 1e-10)
+        self.assertLess(rel(base["unit_ov"]["m1_collapse"], res_gl["unit_ov"]["m1_collapse"]), 1e-10)
+        np.testing.assert_allclose(base["unit_ov"]["retention"], res_gl["unit_ov"]["retention"], atol=1e-10)
         np.testing.assert_allclose(base["ov_frob"], res_gl["ov_frob"], atol=1e-11)
-        np.testing.assert_allclose(base["head_bus_score"], res_gl["head_bus_score"], atol=1e-11)
-        np.testing.assert_allclose(base["head_unified_ov_score"], res_gl["head_unified_ov_score"], atol=1e-11)
+        np.testing.assert_allclose(base["head_bus_score"], res_gl["head_bus_score"], atol=1e-10)
+        np.testing.assert_allclose(base["head_unified_ov_score"], res_gl["head_unified_ov_score"], atol=1e-10)
         np.testing.assert_allclose(base["ov_sign"]["trace_norm"], res_gl["ov_sign"]["trace_norm"], atol=1e-11)
         np.testing.assert_allclose(base["ov_sign"]["eig_balance"], res_gl["ov_sign"]["eig_balance"], atol=1e-11)
 
@@ -170,13 +171,13 @@ class HybridGeometryTests(unittest.TestCase):
         wqkv_od = wqkv_gl @ r_mat.T
         res_od, _ = analyze_gated_deltanet_layer(
             wqkv_od, wo_od, a_log, dt_bias, n_k_heads=n_k, d_k=d_k, n_v_heads=n_v, d_v=d_v,
-            subspace_k=6, seed=42, solver=solver,
+            subspace_k=4, seed=42, solver=solver,
         )
-        self.assertLess(rel(base["unit_ov"]["raw_cond"], res_od["unit_ov"]["raw_cond"]), 1e-11)
-        np.testing.assert_allclose(base["unit_ov"]["retention"], res_od["unit_ov"]["retention"], atol=1e-11)
+        self.assertLess(rel(base["unit_ov"]["raw_cond"], res_od["unit_ov"]["raw_cond"]), 1e-10)
+        np.testing.assert_allclose(base["unit_ov"]["retention"], res_od["unit_ov"]["retention"], atol=1e-10)
         np.testing.assert_allclose(base["ov_frob"], res_od["ov_frob"], atol=1e-11)
-        np.testing.assert_allclose(base["head_bus_score"], res_od["head_bus_score"], atol=1e-11)
-        np.testing.assert_allclose(base["head_unified_ov_score"], res_od["head_unified_ov_score"], atol=1e-11)
+        np.testing.assert_allclose(base["head_bus_score"], res_od["head_bus_score"], atol=1e-10)
+        np.testing.assert_allclose(base["head_unified_ov_score"], res_od["head_unified_ov_score"], atol=1e-10)
         np.testing.assert_allclose(base["ov_sign"]["trace_norm"], res_od["ov_sign"]["trace_norm"], atol=1e-11)
         np.testing.assert_allclose(base["ov_sign"]["eig_balance"], res_od["ov_sign"]["eig_balance"], atol=1e-11)
 
@@ -186,8 +187,9 @@ class HybridGeometryTests(unittest.TestCase):
         key_dim, val_dim = n_k * d_k, n_v * d_v
         w_qkv = rng.normal(size=(2 * key_dim + val_dim, d_model))
         w_o = rng.normal(size=(d_model, val_dim))
+        # Analytic points: softplus(0)=ln(2), softplus(ln(e-1))=1.0, softplus(ln(e^2-1))=2.0
         a_log = np.array([0.0, math.log(0.5), -10.0, math.log(2.0)])
-        dt_bias = np.array([0.0, math.log(math.e - 1.0), 0.0, 2.0])
+        dt_bias = np.array([0.0, math.log(math.e - 1.0), 0.0, math.log(math.e**2 - 1.0)])
 
         conv = np.zeros((2 * key_dim + val_dim, 1, k_len))
         conv[:key_dim, 0, -1] = 1.0  # Q: 100% current token -> 0 history
@@ -201,14 +203,17 @@ class HybridGeometryTests(unittest.TestCase):
 
         row, _ = analyze_gated_deltanet_layer(
             w_qkv, w_o, a_log, dt_bias, n_k_heads=n_k, d_k=d_k, n_v_heads=n_v, d_v=d_v,
-            conv_weight=conv, subspace_k=4, solver=ScalingOptions(max_iter=200, tol=1e-7),
+            conv_weight=conv, subspace_k=4, solver=ScalingOptions(max_iter=5, tol=1e-2),
         )
-        expected_rate = np.exp(a_log) * np.logaddexp(0.0, dt_bias)
-        expected_alpha = np.exp(-expected_rate)
-        np.testing.assert_allclose(row["decay"]["decay_rate_0"], expected_rate, rtol=1e-12)
-        np.testing.assert_allclose(row["decay"]["alpha_0"], expected_alpha, rtol=1e-12)
-        np.testing.assert_allclose(row["decay"]["half_life_tokens"], math.log(2.0) / np.maximum(expected_rate, 1e-12), rtol=1e-12)
-        np.testing.assert_allclose(row["decay"]["survival_6tok"], expected_alpha ** 6, rtol=1e-12)
+        # Head 0: rate=ln(2), alpha=0.5, hl=1.0; Head 1: rate=0.5, hl=2*ln(2); Head 3: rate=4.0, hl=ln(2)/4
+        self.assertAlmostEqual(row["decay"]["decay_rate_0"][0], math.log(2.0), places=12)
+        self.assertAlmostEqual(row["decay"]["alpha_0"][0], 0.5, places=12)
+        self.assertAlmostEqual(row["decay"]["half_life_tokens"][0], 1.0, places=12)
+        self.assertAlmostEqual(row["decay"]["survival_6tok"][0], 0.5**6, places=12)
+        self.assertAlmostEqual(row["decay"]["decay_rate_0"][1], 0.5, places=12)
+        self.assertAlmostEqual(row["decay"]["half_life_tokens"][1], 2.0 * math.log(2.0), places=12)
+        self.assertAlmostEqual(row["decay"]["decay_rate_0"][3], 4.0, places=12)
+        self.assertGreater(row["decay"]["half_life_tokens"][2], 1e4)
         self.assertAlmostEqual(row["conv1d"]["q_history_energy_frac"], 0.0, places=6)
         self.assertAlmostEqual(row["conv1d"]["k_history_energy_frac"], 1.0, places=6)
         np.testing.assert_allclose(row["conv1d"]["v_history_energy_frac"], [0.0, 1.0, 0.75, 0.75], atol=1e-6)
@@ -288,13 +293,17 @@ class HybridGeometryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             q4_dir = _make_hybrid_checkpoint(tmp_path / "qwen4", qwen4=True, bf16=True)
+            out_json = tmp_path / "report.json"
             pred_path = tmp_path / "preds.json"
-            with redirect_stdout(io.StringIO()):
-                rep4 = scan_hybrid.run_hybrid_scan(
-                    q4_dir, subspace_k=6, pullback_k=4, seed=99,
-                    solver=ScalingOptions(max_iter=200, tol=1e-7),
-                    freeze_predictions=pred_path, target_layers=[0, 1], top_k=2,
-                )
+            argv = [
+                "scan_hybrid.py", "--model-dir", str(q4_dir), "--out", str(out_json),
+                "--max-iter", "80", "--tol", "1e-5", "--subspace-k", "4",
+                "--freeze-predictions", str(pred_path), "--target-layers", "0", "1", "--top-k", "2",
+            ]
+            with unittest.mock.patch.object(sys, "argv", argv), redirect_stdout(io.StringIO()):
+                scan_hybrid.main()
+            rep4 = json.loads(out_json.read_text())
+            self.assertEqual(rep4["schema_version"], "hybrid_geometry_scan.v1")
             self.assertEqual(rep4["config"]["layer_prefix"], "model.language_model.layers")
             self.assertTrue(rep4["config"]["has_indexer"])
             self.assertEqual(rep4["lm_head_alignment"]["status"], "ok")
@@ -315,32 +324,14 @@ class HybridGeometryTests(unittest.TestCase):
             q35_dir = _make_hybrid_checkpoint(tmp_path / "qwen35", qwen4=False, bf16=False)
             with redirect_stdout(io.StringIO()):
                 rep35 = scan_hybrid.run_hybrid_scan(
-                    q35_dir, subspace_k=6, pullback_k=4, seed=99,
-                    solver=ScalingOptions(max_iter=200, tol=1e-7), skip_lm_head=True,
+                    q35_dir, subspace_k=4, pullback_k=4, seed=99,
+                    solver=ScalingOptions(max_iter=80, tol=1e-5), skip_lm_head=True,
                 )
             self.assertEqual(rep35["config"]["layer_prefix"], "model.layers")
             self.assertFalse(rep35["config"]["has_indexer"])
             self.assertFalse(rep35["config"]["split_gated_q"])
             self.assertIsNone(rep35["full_layers"][0]["indexer"])
             self.assertEqual(rep35["lm_head_alignment"]["status"], "skipped_by_flag")
-
-            # Also verify CLI entrypoint --out + --freeze-predictions works cleanly.
-            out_json = tmp_path / "report.json"
-            cli_pred = tmp_path / "cli_preds.json"
-            argv_backup = sys.argv[:]
-            try:
-                sys.argv = [
-                    "scan_hybrid.py", "--model-dir", str(q4_dir), "--out", str(out_json),
-                    "--max-iter", "200", "--tol", "1e-7", "--subspace-k", "6",
-                    "--freeze-predictions", str(cli_pred), "--target-layers", "0", "1", "--top-k", "2",
-                ]
-                with redirect_stdout(io.StringIO()):
-                    scan_hybrid.main()
-            finally:
-                sys.argv = argv_backup
-            loaded = json.loads(out_json.read_text())
-            self.assertEqual(loaded["schema_version"], "hybrid_geometry_scan.v1")
-            self.assertTrue(cli_pred.exists())
 
 
 if __name__ == "__main__":

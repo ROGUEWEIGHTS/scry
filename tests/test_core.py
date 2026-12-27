@@ -1,4 +1,4 @@
-# Depends on: __future__, json, pathlib, py_compile, tempfile, unittest, numpy, scry.{cli,core}.
+# Depends on: __future__, json, pathlib, tempfile, unittest, numpy, scry.{cli,core,metrics}.
 # Provides: Pure-CPU unittest suite for core 3D writer/receiver scanning, KV masks, bus coupling, and config parsing.
 """Unit tests for the core zero-data 3D tensor-geometry scanner and config parsing."""
 
@@ -6,15 +6,14 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-import py_compile
 import tempfile
 import unittest
 
 import numpy as np
 
-from scry import cli
 from scry.cli import parse_model_config
 from scry.core import analyze_layer_qo, build_kv_budget_mask, scan_bus_coupling
+from scry.metrics import ScalingOptions
 
 
 class TestCoreScanner(unittest.TestCase):
@@ -40,9 +39,10 @@ class TestCoreScanner(unittest.TestCase):
         w_o_flat = rng.standard_normal((d_model, n_heads * d_h))
         w_o_flat /= np.linalg.norm(w_o_flat)
 
-        row_w, u_w = analyze_layer_qo(w_o_writer, w_q_flat, n_heads, n_kv, core_shape=(8, 8, 8), subspace_k=4, seed=10)
-        row_r, u_r = analyze_layer_qo(w_o_flat, w_q_recv, n_heads, n_kv, core_shape=(8, 8, 8), subspace_k=4, seed=20)
-        row_c, _ = analyze_layer_qo(w_o_flat, w_q_flat, n_heads, n_kv, core_shape=(8, 8, 8), subspace_k=4, seed=30)
+        solver = ScalingOptions(max_iter=300, tol=1e-6)
+        row_w, u_w = analyze_layer_qo(w_o_writer, w_q_flat, n_heads, n_kv, core_shape=(8, 8, 8), subspace_k=4, seed=10, solver=solver)
+        row_r, u_r = analyze_layer_qo(w_o_flat, w_q_recv, n_heads, n_kv, core_shape=(8, 8, 8), subspace_k=4, seed=20, solver=solver)
+        row_c, _ = analyze_layer_qo(w_o_flat, w_q_flat, n_heads, n_kv, core_shape=(8, 8, 8), subspace_k=4, seed=30, solver=solver)
 
         self.assertEqual(row_w["cliff_team_heads"], [0, 1, 2, 3])
         self.assertGreater(row_w["o_m2"], 2.0)
@@ -68,15 +68,14 @@ class TestCoreScanner(unittest.TestCase):
 
     def test_synthetic_model_config_parsing(self) -> None:
         """Verify parse_model_config across dense, NoPE, and hybrid multimodal config schemas."""
-        py_compile.compile(cli.__file__, doraise=True)
         specs = [
             (
                 {"model_type": "mistral", "num_hidden_layers": 32, "num_attention_heads": 32, "num_key_value_heads": 8, "hidden_size": 4096},
-                32, 32, 8, False, None,
+                list(range(32)), "model.layers", 32, 8, False, None,
             ),
             (
                 {"model_type": "smollm3", "num_hidden_layers": 36, "num_attention_heads": 16, "num_key_value_heads": 4, "hidden_size": 2048},
-                36, 16, 4, False, 4,
+                list(range(36)), "model.layers", 16, 4, False, 4,
             ),
             (
                 {
@@ -91,16 +90,17 @@ class TestCoreScanner(unittest.TestCase):
                         "layer_types": ["linear_attention", "linear_attention", "linear_attention", "full_attention"] * 2,
                     },
                 },
-                2, 16, 4, True, None,
+                [3, 7], "model.language_model.layers", 16, 4, True, None,
             ),
         ]
         with tempfile.TemporaryDirectory() as tmp:
-            for idx, (cfg, exp_full, exp_h, exp_kv, exp_gated, exp_nope) in enumerate(specs):
+            for idx, (cfg, exp_layers, exp_prefix, exp_h, exp_kv, exp_gated, exp_nope) in enumerate(specs):
                 d = Path(tmp) / f"m{idx}"
                 d.mkdir()
                 (d / "config.json").write_text(json.dumps(cfg))
                 m = parse_model_config(d)
-                self.assertEqual(len(m["full_attention_layers"]), exp_full)
+                self.assertEqual(m["full_attention_layers"], exp_layers)
+                self.assertEqual(m["layer_prefix"], exp_prefix)
                 self.assertEqual(m["n_heads"], exp_h)
                 self.assertEqual(m["n_kv_heads"], exp_kv)
                 self.assertIs(m["split_gated_q"], exp_gated)

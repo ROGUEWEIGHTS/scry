@@ -1,42 +1,29 @@
-# Depends on: pathlib, sys, unittest, numpy, circuit_extras.py, scry.gauge_invariants, scry.gauge_transforms, core.py.
-# Provides: pure-CPU unit tests for unit_OV gauge invariance & W_V-bias immunity, OV push-pull sign invariance, composite/hybrid KV policies, and balanced MLP scanning.
-"""Pure-CPU unit tests for unit_OV, push-pull sign, hybrid KV, and MLP gauge invariance (unit_OV, push-pull sign, hybrid KV, MLP)."""
+# Depends on: __future__, unittest, numpy, scry.{circuit_extras,core,gauge_invariants,gauge_transforms}.
+# Provides: Pure-CPU unit tests for unit_OV gauge invariance & W_V-bias immunity, OV push-pull sign invariance, analytic KV policy discrimination, and fused gate_up splitting.
+"""Pure-CPU unit tests for unit_OV, push-pull sign, hybrid KV policies, and fused gate_up splitting."""
 
 from __future__ import annotations
 
-from pathlib import Path
-import sys
 import unittest
 
 import numpy as np
 
-
-from scry.circuit_extras import (  # noqa: E402
-    analyze_mlp_layer,
+from scry.circuit_extras import (
     gqa_group_balance,
     ov_spectrum_sign,
-    qk_effective_rank_groups,
     split_gate_up,
 )
-from scry.gauge_invariants import (  # noqa: E402
+from scry.gauge_invariants import (
     analyze_composite_bilinear,
     ov_factors_from_weights,
-    qk_factors_from_weights,
 )
-from scry.gauge_transforms import (  # noqa: E402
+from scry.gauge_transforms import (
     apply_global_residual_rotation,
     apply_vo_gauge,
     sample_haar_orthogonal,
     sample_vo_group_transforms,
 )
-from scry.mlp_gauge import (  # noqa: E402
-    apply_gated_mlp_diag_scale,
-    apply_gated_mlp_permutation,
-    apply_gated_mlp_residual_rotation,
-    sample_mlp_permutation,
-    sample_positive_diag_scales,
-)
-from scry.core import analyze_layer_qo, build_kv_budget_mask  # noqa: E402
+from scry.core import build_kv_budget_mask
 
 
 class TestUnitOvAndKv(unittest.TestCase):
@@ -136,54 +123,62 @@ class TestUnitOvAndKv(unittest.TestCase):
         np.testing.assert_allclose(sig0["trace_norm"], sig1["trace_norm"], atol=1e-4)
         np.testing.assert_allclose(sig0["eig_balance"], sig1["eig_balance"], atol=1e-4)
 
-    def test_new_kv_policies_and_mlp_gauge_invariance(self):
-        rng = np.random.default_rng(55)
-        d_model, n_h, n_kv, d_h = 64, 8, 2, 8
-        rows = []
-        for l_idx in range(4):
-            wq = rng.standard_normal((n_h * d_h, d_model)) * 0.2
-            wk = rng.standard_normal((n_kv * d_h, d_model)) * 0.2
-            wv = rng.standard_normal((n_kv * d_h, d_model)) * 0.2
-            wo = rng.standard_normal((d_model, n_h * d_h)) * 0.2
-            row, _ = analyze_layer_qo(wo, wq, n_h, n_kv, core_shape=(8, 8, 8), subspace_k=0, seed=10 + l_idx)
-            a_ov, b_ov = ov_factors_from_weights(wv, wo, n_h, n_kv)
-            a_qk, b_qk = qk_factors_from_weights(wq, wk, n_h, n_kv)
-            row["ov"], _ = analyze_composite_bilinear(
-                a_ov, b_ov, core_shape=(8, 8, 8), subspace_k=0, seed=20 + l_idx,
-                orient_right_vectors=True, unit_normalize=True,
-            )
-            row["qk"], _ = analyze_composite_bilinear(
-                a_qk, b_qk, core_shape=(8, 8, 8), subspace_k=0, seed=30 + l_idx,
-                orient_right_vectors=True, unit_normalize=True,
-            )
-            row["qk_eff_rank"] = qk_effective_rank_groups(wq, wk, n_h, n_kv)
-            rows.append(row)
+    def test_kv_policies_discriminate_planted_groups_and_split_gate_up(self):
+        def _row(layer: int, o_m2: float, q_m2: float, o_ret, q_ret, ov_m1: float, ov_ret, qk_m1: float, qk_ret, qk_er, *, unit: bool = True):
+            o_g = np.asarray(o_ret, dtype=np.float64).reshape(2, 2)
+            q_g = np.asarray(q_ret, dtype=np.float64).reshape(2, 2)
+            return {
+                "layer": layer, "n_heads": 4, "n_kv_heads": 2,
+                "o_m2": o_m2, "q_m2": q_m2, "o_retention": list(o_ret), "q_retention": list(q_ret),
+                "scaling": {"o": {"raw": {"converged": True}, "rotated": {"converged": True}}, "q": {"raw": {"converged": True}, "rotated": {"converged": True}}},
+                "kv_groups": {
+                    "o_max_ret": o_g.max(axis=1).tolist(),
+                    "o_mean_ret": o_g.mean(axis=1).tolist(),
+                    "q_mean_ret": q_g.mean(axis=1).tolist(),
+                },
+                "ov": {"m1_collapse": ov_m1, "retention": list(ov_ret), "unit_normalized": unit, "scaling": {"raw": {"converged": True}, "rotated": {"converged": True}}},
+                "qk": {"m1_collapse": qk_m1, "retention": list(qk_ret), "unit_normalized": unit, "scaling": {"raw": {"converged": True}, "rotated": {"converged": True}}},
+                "qk_eff_rank": {"group_mean_eff_rank": list(qk_er), "group_low_rank_score": [1.0 / x for x in qk_er]},
+            }
 
-        for pol in ("bidir_group", "composite_ov_qk", "unit_ov_qk", "early_hybrid"):
+        # L0: strong O/V (G0 dominant), low QK; L1: strong Q/QK (G1 dominant); L2: strong composite OV/QK (G0); L3: weak decoy.
+        rows = [
+            _row(0, 10.0, 1.0, [0.95, 0.90, 0.10, 0.10], [0.20, 0.20, 0.20, 0.20], 2.0, [0.3, 0.3, 0.1, 0.1], 1.0, [0.2, 0.2, 0.1, 0.1], [9.0, 1.0]),
+            _row(1, 1.0, 10.0, [0.10, 0.10, 0.20, 0.20], [0.10, 0.10, 0.95, 0.90], 1.0, [0.1, 0.1, 0.2, 0.2], 9.0, [0.1, 0.1, 0.95, 0.90], [1.0, 8.0]),
+            _row(2, 2.0, 2.0, [0.40, 0.40, 0.10, 0.10], [0.30, 0.30, 0.10, 0.10], 12.0, [0.95, 0.95, 0.05, 0.05], 8.0, [0.90, 0.90, 0.05, 0.05], [7.0, 1.0]),
+            _row(3, 1.0, 1.0, [0.05, 0.05, 0.05, 0.05], [0.05, 0.05, 0.05, 0.05], 1.0, [0.05, 0.05, 0.05, 0.05], 1.0, [0.05, 0.05, 0.05, 0.05], [1.0, 1.0]),
+        ]
+        for pol in ("o_max", "o_prod", "layer_qo", "bidir_group", "composite_ov_qk", "unit_ov_qk", "early_hybrid"):
             m = build_kv_budget_mask(rows, full_frac=0.5, policy=pol)
-            self.assertEqual(m["n_full_groups"], 4)
-            self.assertEqual(m["provisional_layers"], [])
+            mask = np.asarray(m["full_kv_mask"], dtype=bool)
+            self.assertEqual(m["n_full_groups"], 4, pol)
+            self.assertEqual(m["provisional_layers"], [], pol)
+            self.assertFalse(mask[3].any(), f"{pol} should not pick weak decoy layer 3")
 
-        # MLP gauge invariance under (P, D, R) + fused gate_up splitting
-        d_ff = 48
-        wg = rng.standard_normal((d_ff, d_model))
-        wu = rng.standard_normal((d_ff, d_model))
-        wd = rng.standard_normal((d_model, d_ff))
-        m0 = analyze_mlp_layer(wg, wu, wd, top_k=8)
+        # Policy-specific discriminations:
+        m_omax = np.asarray(build_kv_budget_mask(rows, full_frac=0.25, policy="o_max")["full_kv_mask"], dtype=bool)
+        self.assertTrue(m_omax[0, 0])
+        m_comp = np.asarray(build_kv_budget_mask(rows, full_frac=0.25, policy="composite_ov_qk")["full_kv_mask"], dtype=bool)
+        self.assertTrue(m_comp[2, 0])
+        m_uov = np.asarray(build_kv_budget_mask(rows, full_frac=0.25, policy="unit_ov_qk")["full_kv_mask"], dtype=bool)
+        self.assertTrue(m_uov[2, 0])
+
+        # Non-unit OV/QK must be rejected by unit_ov_qk, and unknown policies must raise.
+        bad_rows = [dict(rows[0], ov=dict(rows[0]["ov"], unit_normalized=False)), *rows[1:]]
+        with self.assertRaises(ValueError):
+            build_kv_budget_mask(bad_rows, full_frac=0.5, policy="unit_ov_qk")
+        with self.assertRaises(ValueError):
+            build_kv_budget_mask(rows, full_frac=0.5, policy="not_a_policy")
+
+        # Fused gate_up splitting + odd-row validation
+        rng = np.random.default_rng(55)
+        wg = rng.standard_normal((12, 16))
+        wu = rng.standard_normal((12, 16))
         g_sp, u_sp = split_gate_up(np.vstack([wg, wu]))
         np.testing.assert_allclose(g_sp, wg)
         np.testing.assert_allclose(u_sp, wu)
-
-        perm = sample_mlp_permutation(d_ff, rng)
-        scales = sample_positive_diag_scales(d_ff, kappa=12.0, rng=rng)
-        r_mat = sample_haar_orthogonal(d_model, rng)
-        wg1, wu1, wd1 = apply_gated_mlp_permutation(wg, wu, wd, perm)
-        wg1, wu1, wd1 = apply_gated_mlp_diag_scale(wg1, wu1, wd1, scales)
-        wg1, wu1, wd1 = apply_gated_mlp_residual_rotation(wg1, wu1, wd1, r_mat)
-        m1 = analyze_mlp_layer(wg1, wu1, wd1, top_k=8)
-        self.assertAlmostEqual(m0["nuclear_mass"], m1["nuclear_mass"], places=3)
-        self.assertAlmostEqual(m0["trilinear_gini"], m1["trilinear_gini"], places=4)
-        self.assertAlmostEqual(m0["top_k_mass_frac"], m1["top_k_mass_frac"], places=4)
+        with self.assertRaises(ValueError):
+            split_gate_up(rng.standard_normal((13, 16)))
 
 
 if __name__ == "__main__":

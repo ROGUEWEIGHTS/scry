@@ -1,13 +1,10 @@
-# Depends on: unittest, sys, pathlib, numpy, multihop_path.py, circuit_graph.py.
-# Provides: pure-CPU unit tests for 2-hop planted relays, manifold filtering, and circuit_graph depth caps.
-import sys
+# Depends on: unittest, numpy, scry.multihop_path, scry.circuit_graph.
+# Provides: Pure-CPU unit tests for 2-hop planted relays, manifold filtering, and circuit_graph depth/KV caps.
 import unittest
-from pathlib import Path
 import numpy as np
 
-
-import scry.circuit_graph as cg  # noqa: E402
-from scry.multihop_path import (  # noqa: E402
+import scry.circuit_graph as cg
+from scry.multihop_path import (
     match_control_path,
     propagated_subspace_energy,
     score_2hop_from_source,
@@ -46,9 +43,11 @@ class TestMultihopPath(unittest.TestCase):
         self.assertGreater(top_track["score"], 10.0)
 
         # Fixed basis sees almost zero Hop-2 alignment because U2 is orthogonal to U1!
+        self.assertGreater(len(res["fixed_basis_circuit"]), 0)
+        self.assertNotEqual(res["fixed_basis_circuit"][0]["receiver"], [2, 2])
         fb_planted = [p for p in res["fixed_basis_circuit"] if p["relay"] == [1, 1] and p["receiver"] == [2, 2]]
-        if fb_planted:
-            self.assertLess(fb_planted[0]["hop2"], 0.5)
+        for p in fb_planted:
+            self.assertLess(p["hop2"], 0.5)
 
     def test_manifold_filters_dead_decoy_path(self):
         # Plant a strong decoy path in an orthogonal DEAD subspace and a real path in the ACTIVE manifold.
@@ -72,6 +71,9 @@ class TestMultihopPath(unittest.TestCase):
 
         active_bases = {1: u_act, 2: u_act}
         res = score_2hop_from_source((0, 0), layers, active_bases=active_bases, hop_rank=4, top_m_fanout=4)
+        # Dissociation: unconditioned static tracker is fooled by the huge dead decoy, manifold tracker recovers active path.
+        self.assertEqual(res["static_track_2hop"][0]["relay"], [1, 0])
+        self.assertEqual(res["static_track_2hop"][0]["receiver"], [2, 0])
         top_man = res["manifold_track_2hop"][0]
         self.assertEqual(top_man["relay"], [1, 2])
         self.assertEqual(top_man["receiver"], [2, 3])
@@ -99,12 +101,33 @@ class TestMultihopPath(unittest.TestCase):
         # Without per_depth_cap, max_components=5 fills entirely with depth-1 nodes.
         old = cg.extract(nodes, "root", cg.Search(max_depth=2, min_strength=1.0, max_components=5))
         self.assertEqual(max(n["depth"] for n in old["nodes"]), 1)
+        # With dedup_kv_groups=True alone, each (layer, kv_group) at depth 1 appears at most once.
+        dedup = cg.extract(nodes, "root", cg.Search(max_depth=2, min_strength=1.0, max_components=5, dedup_kv_groups=True))
+        d1_groups = [(n["layer"], n["kv_group"]) for n in dedup["nodes"] if n["depth"] == 1]
+        self.assertEqual(len(d1_groups), len(set(d1_groups)))
         # With per_depth_cap=2 + dedup_kv_groups=True, depth-2 node is preserved cleanly!
         fixed = cg.extract(
             nodes, "root",
             cg.Search(max_depth=2, min_strength=1.0, max_components=5, per_depth_cap=2, dedup_kv_groups=True),
         )
         self.assertEqual(max(n["depth"] for n in fixed["nodes"]), 2)
+
+        # Regression: a depth-2 path rejected by max_components must NOT poison seen_kv for a shorter path in the same KV group.
+        g0_3 = np.diag([4.0, 0.0, 0.0])
+        g1_a = np.diag([0.0, 4.0, 0.0])
+        g1_b = np.diag([0.0, 0.0, 4.0])
+        n2 = {
+            "root": cg.Component(info=dict(id="root", layer=0, kind="attention", kv_group=0), read={"q": g0_3}, write=g0_3),
+            "d1_sel": cg.Component(info=dict(id="d1_sel", layer=1, kind="attention", kv_group=1), read={"q": g0_3}, write=g1_b),
+            "d1_skip": cg.Component(info=dict(id="d1_skip", layer=1, kind="attention", kv_group=2), read={"q": g0_3}, write=g1_a),
+            "long_leaf": cg.Component(info=dict(id="long_leaf", layer=2, kind="attention", kv_group=9), read={"q": g1_a}, write=g1_a),
+            "short_leaf": cg.Component(info=dict(id="short_leaf", layer=2, kind="attention", kv_group=9), read={"q": g1_b}, write=g1_b),
+        }
+        # per_depth_cap=1 selects d1_sel and skips d1_skip; at depth 2 with max_components=3,
+        # long_leaf (path [d1_skip, long_leaf], len 2) exceeds cap, so short_leaf (path [short_leaf], len 1) MUST still fit!
+        res_cap = cg.extract(n2, "root", cg.Search(max_depth=2, min_strength=1.0, max_components=3, per_depth_cap=1, dedup_kv_groups=True))
+        ids = {n["id"] for n in res_cap["nodes"]}
+        self.assertIn("short_leaf", ids)
 
 
 if __name__ == "__main__":

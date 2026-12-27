@@ -105,7 +105,11 @@ class TestLoraDiff(unittest.TestCase):
             a, b, d = _make_lora(rng, od, idim, rank, scale, mag=0.01)
             facs[p], deltas[p] = lora_delta_factors(a, b, scale=scale), d
         base = prepare_mlp_base(wg, wu, wd, core_rank=core_r, top_k=32, sdw_max_iter=0)
-        got = diff_mlp_states(base["state"], virtual_mlp_state(base, facs), facs)
+        from unittest.mock import patch
+        import scry.lora_diff as ld_mod
+        with patch.object(ld_mod, "_top_right_eigh", wraps=ld_mod._top_right_eigh) as spy_eigh:
+            got = diff_mlp_states(base["state"], virtual_mlp_state(base, facs), facs)
+            self.assertEqual(spy_eigh.call_count, 0, "Krylov path unexpectedly fell back to dense _top_right_eigh")
         ref = _materialized_mlp_ref(wg, wu, wd, wg + deltas["gate_proj"], wu + deltas["up_proj"], wd + deltas["down_proj"], core_r)
         for k in ("frob_delta_mlp", "delta_mlp_gauge_l1", "delta_initial_f_theta", "delta_core_frob_rel"):
             tol = 1e-11 * max(1.0, abs(ref[k]))

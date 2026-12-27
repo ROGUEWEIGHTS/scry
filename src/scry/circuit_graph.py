@@ -132,11 +132,11 @@ def extract(nodes, root, search, reference=None):
             truncated = True
             continue
         info = nodes[key].info
+        kv_key = None
         if depth > 0 and search.dedup_kv_groups and info.get("kind") == "attention" and "kv_group" in info:
             kv_key = (int(info["layer"]), int(info["kv_group"]))
             if kv_key in seen_kv:
                 continue
-            seen_kv.add(kv_key)
         path = []
         cur = key
         while cur not in selected:
@@ -146,6 +146,8 @@ def extract(nodes, root, search, reference=None):
             truncated = True
             continue
         selected.update(dict.fromkeys(reversed(path)))
+        if kv_key is not None:
+            seen_kv.add(kv_key)
         if depth > 0:
             depth_counts[depth] = depth_counts.get(depth, 0) + 1
     records, edges = [], []
