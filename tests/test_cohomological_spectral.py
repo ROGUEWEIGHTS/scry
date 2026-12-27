@@ -169,6 +169,22 @@ class TestCohomologicalSpectral(unittest.TestCase):
             self.assertEqual(rep_fp["model"], "loom_vres_loop_fp32")
             json.dumps(rep_fp, allow_nan=False)
 
+            # Regression: verify single z_gate scaling (h_{k+1} = (1-z)h_k + z*(T_core h_k + b)) on T_core = 0.5*I -> gamma = 0.37 + 0.63*0.5 = 0.685
+            p_iso = Path(td) / "iso_fp32"
+            p_iso.mkdir()
+            cfg_iso = {"cfg": {"d_model": 16, "n_heads": 4, "n_kv_heads": 4, "core_layers": 1, "k_eval_loops": 4}}
+            (p_iso / "result_LoomVResLoopPlus.json").write_text(json.dumps(cfg_iso))
+            save_file(
+                {
+                    "core.0.attn.o_proj.weight": np.eye(16, dtype=np.float32),
+                    "core.0.attn.v_proj.weight": (2.0 * np.eye(16, dtype=np.float32)),
+                },
+                str(p_iso / "weights_LoomVResLoopPlus.safetensors"),
+            )
+            rep_iso = loop_scan_run(p_iso, None)
+            self.assertAlmostEqual(rep_iso["resolvent_holomorphy"]["spectral_radius"], 0.63 * 0.5, places=5)
+            self.assertAlmostEqual(rep_iso["canonical_loop_height"]["estimated_gamma"], 0.37 + 0.63 * 0.5, places=4)
+
 
 if __name__ == "__main__":
     unittest.main()

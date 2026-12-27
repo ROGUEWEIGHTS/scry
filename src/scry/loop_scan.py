@@ -126,7 +126,7 @@ def _scan_loom_vresloop(path: Path) -> dict:
     h = np.zeros(r_sub, dtype=np.float64)
     traj = [h.copy()]
     for _ in range(12):
-        h = (1.0 - z_gate) * h + z_gate * (t_core_sub @ h + b_in)
+        h = (1.0 - z_gate) * h + t_core_sub @ h + z_gate * b_in
         traj.append(h.copy())
     height = canonical_loop_height(np.stack(traj, axis=0), halt_rel_tol=0.02)
 
