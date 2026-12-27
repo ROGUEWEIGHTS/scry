@@ -14,23 +14,33 @@ from .quiver_invariants import quiver_path_core
 
 def _loop_core_from_input(
     operator: np.ndarray | Sequence[tuple[np.ndarray, np.ndarray]],
-) -> np.ndarray:
-    """Extract a compact square operator preserving all nonzero eigenvalues."""
+) -> tuple[np.ndarray, np.ndarray, bool]:
+    """Return `(eig_core, kreiss_core, has_zero_complement)` preserving eigenvalues and singular geometry."""
     if isinstance(operator, np.ndarray):
         mat = np.asarray(operator, dtype=np.float64)
         if mat.ndim != 2 or mat.shape[0] != mat.shape[1]:
             raise ValueError(f"Expected square 2D matrix, got shape {mat.shape}")
-        return mat
+        return mat, mat, False
     q_left, core, q_right = quiver_path_core(operator)
     overlap = q_right.T @ q_left
-    return overlap @ core if overlap.shape[0] <= core.shape[0] else core @ overlap
+    eig_core = overlap @ core if overlap.shape[0] <= core.shape[0] else core @ overlap
+    # Common orthonormal basis Q = orth([Q_L, Q_R]) so P is orthogonally similar to B (+) 0_{D-r}.
+    u_c, s_c, _ = np.linalg.svd(np.concatenate([q_left, q_right], axis=1), full_matrices=False)
+    keep = s_c > (1e-12 * float(s_c[0])) if s_c.size and s_c[0] > 0.0 else np.zeros(0, dtype=bool)
+    q_comm = u_c[:, keep]
+    b_op = (q_comm.T @ q_left) @ core @ (q_comm.T @ q_right).T
+    return eig_core, b_op, bool(q_comm.shape[1] < q_left.shape[0])
 
 
-def _kreiss_lower_bound(eigs: np.ndarray, mat: np.ndarray, *, n_angles: int = 24) -> float:
-    """Lower bound on the Kreiss constant sup_{|z|>1} (|z|-1) ||(zI - M)^{-1}||_2."""
+def _kreiss_lower_bound(
+    mat: np.ndarray, *, has_zero_comp: bool = False, rho: float = 0.0, n_angles: int = 24,
+) -> float | None:
+    """Lower bound on the Kreiss constant sup_{|z|>1} (|z|-1) ||(zI - M)^{-1}||_2 (None if rho > 1)."""
+    if rho > 1.0 + 1e-9:
+        return None
     n = mat.shape[0]
     if n == 0:
-        return 0.0
+        return 1.0 if has_zero_comp else 0.0
     eye = np.eye(n, dtype=np.complex128)
     best = 1.0
     for r in (1.02, 1.08, 1.25):
@@ -38,12 +48,13 @@ def _kreiss_lower_bound(eigs: np.ndarray, mat: np.ndarray, *, n_angles: int = 24
             z = r * np.exp(2j * math.pi * k / float(n_angles))
             try:
                 svs = np.linalg.svd(z * eye - mat, compute_uv=False)
-                s_min = float(svs[-1]) if svs.size else 1.0
+                s_min = float(svs[-1]) if svs.size else float(r)
+                if has_zero_comp:
+                    s_min = min(s_min, float(r))
                 if s_min > 1e-12:
                     best = max(best, (r - 1.0) / s_min)
             except np.linalg.LinAlgError:
                 continue
-    _ = eigs
     return float(best)
 
 
@@ -59,7 +70,7 @@ def resolvent_holomorphy_audit(
     `pole_margin = 1 - rho(T) > 0` guarantees `(I - z T)^{-1}` is holomorphic on `|z| <= 1`
     (no runaway loop or feedback poles at arbitrary recurrence depth `k`).
     """
-    m = _loop_core_from_input(operator)
+    m, k_op, has_zero_comp = _loop_core_from_input(operator)
     eigs = np.linalg.eigvals(m) if m.size else np.zeros(0, dtype=np.complex128)
     mags = np.abs(eigs)
     rho = float(np.max(mags)) if mags.size else 0.0
@@ -80,7 +91,7 @@ def resolvent_holomorphy_audit(
         "pole_margin": pole_margin,
         "holomorphic_unit_disk": bool(rho < 1.0 - 1e-9),
         "n_unstable_poles": int(np.sum(mags >= 1.0 - 1e-9)),
-        "kreiss_lower_bound": _kreiss_lower_bound(eigs, m),
+        "kreiss_lower_bound": _kreiss_lower_bound(k_op, has_zero_comp=has_zero_comp, rho=rho),
         "top_eig_mags": [float(x) for x in np.sort(mags)[::-1][:8]],
         "log_dynamical_zeta": log_zeta,
     }
@@ -127,9 +138,11 @@ def layer_euler_logdet_spectrum(
         q_sub, _ = np.linalg.qr(np.asarray(subspace_basis, dtype=np.float64), mode="reduced")
 
     z_vals = [float(z) for z in z_grid]
-    euler_totals = {z: 0.0 for z in z_vals}
+    euler_totals: dict[float, float | None] = {z: 0.0 for z in z_vals}
     layer_rows: list[dict[str, Any]] = []
     log_vols: list[float] = []
+    eranks: list[float] = []
+    has_pole = False
 
     for li, raw_op in enumerate(layer_ops):
         op = np.asarray(raw_op, dtype=np.float64)
@@ -141,20 +154,25 @@ def layer_euler_logdet_spectrum(
         tot_e = float(np.sum(e_sq))
         p = e_sq / max(tot_e, 1e-30)
         erank = float(math.exp(-float(np.sum(p[p > 1e-15] * np.log(p[p > 1e-15]))))) if tot_e > 1e-30 else 0.0
-        # Regularized log-volume log det(I + M^T M) / 2
         log_vol = 0.5 * float(np.sum(np.log1p(e_sq)))
         log_vols.append(log_vol)
+        eranks.append(erank)
 
         eigs = np.linalg.eigvals(m)
         rho = float(np.max(np.abs(eigs))) if eigs.size else 0.0
-        scale_norm = max(rho, 1.0)
-        local_z: dict[str, float] = {}
-        eigs_norm = eigs / scale_norm
+        eye_m = np.eye(m.shape[0], dtype=np.float64)
+        local_z: dict[str, float | None] = {}
         for z in z_vals:
-            factors = np.abs(1.0 - z * eigs_norm)
-            val = float(-np.sum(np.log(np.maximum(factors, 1e-15))))
-            euler_totals[z] += val
-            local_z[f"z_{z:.2f}"] = round(val, 6)
+            sign, ld = np.linalg.slogdet(eye_m - z * m)
+            if sign == 0.0 or not math.isfinite(float(ld)):
+                local_z[f"z_{z:.2f}"] = None
+                euler_totals[z] = None
+                has_pole = True
+            else:
+                val = float(-ld)
+                local_z[f"z_{z:.2f}"] = round(val, 6)
+                if euler_totals[z] is not None:
+                    euler_totals[z] += val
         layer_rows.append({
             "layer_idx": li,
             "spectral_radius": round(rho, 6),
@@ -164,13 +182,18 @@ def layer_euler_logdet_spectrum(
         })
 
     med_vol = float(np.median(log_vols)) if log_vols else 0.0
+    med_erank = float(np.median(eranks)) if eranks else 0.0
     bottleneck_layers = [
-        r["layer_idx"] for r in layer_rows if med_vol > 1e-12 and r["log_volume"] < 0.65 * med_vol
+        li for li in range(len(layer_rows))
+        if (med_vol > 1e-12 and log_vols[li] < 0.65 * med_vol)
+        or (med_erank > 1e-12 and eranks[li] < 0.65 * med_erank)
     ]
     return {
         "n_layers": len(layer_rows),
-        "euler_logdet": {f"z_{z:.2f}": round(euler_totals[z], 6) for z in z_vals},
+        "has_pole": has_pole,
+        "euler_logdet": {f"z_{z:.2f}": (round(euler_totals[z], 6) if euler_totals[z] is not None else None) for z in z_vals},
         "median_log_volume": round(med_vol, 6),
+        "median_erank": round(med_erank, 4),
         "bottleneck_layers": bottleneck_layers,
         "layers": layer_rows,
     }
@@ -184,57 +207,59 @@ def canonical_loop_height(
 ) -> dict[str, Any]:
     """Compute a loop-invariant Neron-Tate-style quadratic convergence height on state iterates.
 
-    Given `trajectory` of shape `(K+1, D)`, estimates the fixed point `h*` by Richardson/Aitken
-    extrapolation and evaluates `h_hat(k) = gamma^{-2k} ||h_k - h*||_2^2`. For an exact contractive
-    map `||h_k - h*|| = C * gamma^k`, `h_hat(k)` is strictly constant across loop depth `k`; rising
-    `h_hat(k)` diagnoses non-contractive drift or oscillation.
+    Given `trajectory` of shape `(K+1, D)`, estimates signed contraction `a_k = <d_k, d_{k-1}> / ||d_{k-1}||^2`,
+    extrapolates `h* = h_K + (a / (1 - a)) d_K` when reliably contractive, and returns `recommended_halt_step=None`
+    with an explicit `halt_reason` whenever convergence or threshold crossing is unestablished.
     """
     traj = np.asarray(trajectory, dtype=np.float64)
     if traj.ndim != 2 or traj.shape[0] < 3:
         raise ValueError(f"Expected trajectory of shape (K+1, D) with K>=2, got {traj.shape}")
-    diffs = traj[1:] - traj[:-1]  # (K, D)
-    step_norms = np.linalg.norm(diffs, axis=1)  # (K,)
-    ratios = [
-        float(step_norms[k] / step_norms[k - 1])
-        for k in range(1, len(step_norms))
-        if step_norms[k - 1] > 1e-15
-    ]
-    if gamma is None:
-        raw_g = float(np.median(ratios)) if ratios else 0.5
-        g_est = float(np.clip(raw_g, 1e-4, 0.999))
-    else:
-        g_est = float(np.clip(gamma, 1e-4, 0.999))
+    diffs = traj[1:] - traj[:-1]
+    step_norms = np.linalg.norm(diffs, axis=1)
+    if float(np.max(step_norms)) <= 1e-15:
+        return {
+            "n_steps": int(traj.shape[0] - 1), "estimated_gamma": 0.0, "contractive": True,
+            "step_norms": [0.0] * len(step_norms), "canonical_heights": [0.0] * (traj.shape[0] - 1),
+            "canonical_height_mean": 0.0, "canonical_height_cv": 0.0,
+            "rel_fixed_point_dists": [0.0] * traj.shape[0],
+            "recommended_halt_step": 0, "halt_reason": "already_fixed",
+        }
+    ratios = [float(step_norms[k] / step_norms[k - 1]) for k in range(1, len(step_norms)) if step_norms[k - 1] > 1e-15]
+    signed_a = [float(np.dot(diffs[k], diffs[k - 1]) / (step_norms[k - 1] ** 2)) for k in range(1, len(step_norms)) if step_norms[k - 1] > 1e-15]
+    aligns = [abs(float(np.dot(diffs[k], diffs[k - 1]))) / (step_norms[k] * step_norms[k - 1]) for k in range(1, len(step_norms)) if step_norms[k - 1] > 1e-15 and step_norms[k] > 1e-15]
+    raw_g = float(np.median(ratios)) if ratios else (abs(float(gamma)) if gamma is not None else 0.5)
+    contractive = bool(raw_g < 1.0)
+    a_est = float(gamma) if gamma is not None else (float(np.median(signed_a)) if signed_a else raw_g)
+    g_est = abs(a_est) if gamma is not None else raw_g
+    extrap_ok = contractive and (abs(a_est) < 0.98) and (not aligns or float(np.median(aligns)) >= 0.85)
 
-    # Extrapolate fixed point from final step: h* = h_K + (g / (1 - g)) * (h_K - h_{K-1})
-    if g_est < 0.98 and (not ratios or float(np.median(ratios)) < 0.98):
-        h_star = traj[-1] + (g_est / (1.0 - g_est)) * diffs[-1]
-    else:
-        h_star = traj[-1]
+    if not contractive or not extrap_ok:
+        return {
+            "n_steps": int(traj.shape[0] - 1), "estimated_gamma": round(g_est, 6), "contractive": contractive,
+            "step_norms": [round(float(x), 6) for x in step_norms], "canonical_heights": [],
+            "canonical_height_mean": None, "canonical_height_cv": None, "rel_fixed_point_dists": [],
+            "recommended_halt_step": None,
+            "halt_reason": "non_contractive" if not contractive else "unreliable_extrapolation",
+        }
 
-    dist_sq = np.sum((traj - h_star[None, :]) ** 2, axis=1)  # (K+1,)
-    # Canonical height series on steps 0..K-1 (exclude K if h_star == traj[-1] makes dist 0)
+    h_star = traj[-1] + (a_est / (1.0 - a_est)) * diffs[-1]
+    dist_sq = np.sum((traj - h_star[None, :]) ** 2, axis=1)
     n_eval = traj.shape[0] - 1
     ks = np.arange(n_eval, dtype=np.float64)
-    scale_pow = np.power(g_est, -2.0 * ks)
-    h_hat = dist_sq[:n_eval] * scale_pow
+    h_hat = dist_sq[:n_eval] * np.power(max(abs(a_est), 1e-12), -2.0 * ks)
     h_mean = float(np.mean(h_hat)) if h_hat.size else 0.0
     h_cv = float(np.std(h_hat) / max(h_mean, 1e-30)) if h_hat.size else 0.0
-
-    # Relative remaining distance for adaptive halting
     d0 = math.sqrt(max(float(dist_sq[0]), 1e-30))
     rel_dists = [math.sqrt(max(float(d), 0.0)) / d0 for d in dist_sq]
-    halt_step = next((k for k, rd in enumerate(rel_dists) if rd <= float(halt_rel_tol)), len(rel_dists) - 1)
-
+    halt_step = next((k for k, rd in enumerate(rel_dists) if rd <= float(halt_rel_tol)), None)
     return {
-        "n_steps": int(traj.shape[0] - 1),
-        "estimated_gamma": round(g_est, 6),
-        "contractive": bool((float(np.median(ratios)) if ratios else g_est) < 1.0),
+        "n_steps": int(traj.shape[0] - 1), "estimated_gamma": round(g_est, 6), "contractive": True,
         "step_norms": [round(float(x), 6) for x in step_norms],
         "canonical_heights": [round(float(x), 6) for x in h_hat],
-        "canonical_height_mean": round(h_mean, 6),
-        "canonical_height_cv": round(h_cv, 6),
+        "canonical_height_mean": round(h_mean, 6), "canonical_height_cv": round(h_cv, 6),
         "rel_fixed_point_dists": [round(float(x), 6) for x in rel_dists],
-        "recommended_halt_step": int(halt_step),
+        "recommended_halt_step": int(halt_step) if halt_step is not None else None,
+        "halt_reason": "tolerance_reached" if halt_step is not None else "tolerance_not_reached",
     }
 
 

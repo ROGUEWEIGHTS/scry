@@ -35,7 +35,18 @@ class TestCohomologicalSpectral(unittest.TestCase):
 
         self.assertAlmostEqual(res1["spectral_radius"], res2["spectral_radius"], places=10)
         self.assertAlmostEqual(res1["pole_margin"], res2["pole_margin"], places=10)
+        self.assertAlmostEqual(res1["kreiss_lower_bound"], res2["kreiss_lower_bound"], places=10)
         self.assertEqual(res1["holomorphic_unit_disk"], res2["holomorphic_unit_disk"])
+
+        # Regression: nilpotent rank-deficient factored operator Kreiss matches dense & is O(D)-invariant
+        o_nil = np.array([[0.0, 0.0], [100.0, 0.0], [0.0, 0.0]], dtype=np.float64)
+        v_nil = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, 0.0]], dtype=np.float64)
+        p_swap = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]], dtype=np.float64)
+        k_dense = resolvent_holomorphy_audit(o_nil @ v_nil)["kreiss_lower_bound"]
+        k_fac = resolvent_holomorphy_audit([(o_nil, v_nil)])["kreiss_lower_bound"]
+        k_rot = resolvent_holomorphy_audit([(p_swap @ o_nil, v_nil @ p_swap.T)])["kreiss_lower_bound"]
+        self.assertAlmostEqual(k_fac, k_dense, places=10)
+        self.assertAlmostEqual(k_rot, k_dense, places=10)
 
         # Dense stable vs unstable perturbation
         base = np.diag([0.5, -0.4, 0.3])
@@ -67,6 +78,15 @@ class TestCohomologicalSpectral(unittest.TestCase):
         res = layer_euler_logdet_spectrum(ops)
         self.assertEqual(res["n_layers"], 6)
         self.assertEqual(res["bottleneck_layers"], [3])
+        self.assertFalse(res["has_pole"])
+
+        # Regression: unscaled slogdet flags exact pole (M=[2], z=0.5) as None + identical tiny scalars aren't bottlenecks
+        pole_res = layer_euler_logdet_spectrum([np.array([[2.0]])], z_grid=(0.5, 0.25))
+        self.assertTrue(pole_res["has_pole"])
+        self.assertIsNone(pole_res["euler_logdet"]["z_0.50"])
+        self.assertAlmostEqual(pole_res["euler_logdet"]["z_0.25"], -float(np.log(0.5)), places=5)
+        tiny_same = layer_euler_logdet_spectrum([np.array([[5e-4]]) for _ in range(3)])
+        self.assertEqual(tiny_same["bottleneck_layers"], [])
 
     def test_canonical_loop_height_constant_on_contractive_map(self) -> None:
         rng = np.random.default_rng(19)
@@ -80,6 +100,25 @@ class TestCohomologicalSpectral(unittest.TestCase):
         self.assertAlmostEqual(res["estimated_gamma"], gamma, places=4)
         self.assertLess(res["canonical_height_cv"], 1e-4)
         self.assertEqual(res["recommended_halt_step"], 7)
+        self.assertEqual(res["halt_reason"], "tolerance_reached")
+
+        # Regressions: alternating contraction works; divergent & uncrossed return recommended_halt_step=None
+        alt = np.stack([x_star + ((-0.5) ** k) * v0 for k in range(7)], axis=0)
+        r_alt = canonical_loop_height(alt)
+        self.assertTrue(r_alt["contractive"])
+        self.assertLess(r_alt["canonical_height_cv"], 1e-6)
+        self.assertEqual(r_alt["recommended_halt_step"], 5)
+
+        r_div = canonical_loop_height(np.array([[1.0], [2.0], [4.0], [8.0], [16.0]]))
+        self.assertFalse(r_div["contractive"])
+        self.assertAlmostEqual(r_div["estimated_gamma"], 2.0, places=5)
+        self.assertIsNone(r_div["recommended_halt_step"])
+        self.assertEqual(r_div["halt_reason"], "non_contractive")
+
+        r_unc = canonical_loop_height(np.array([[1.0], [0.5], [0.25], [0.125], [0.0625]]), halt_rel_tol=0.05)
+        self.assertTrue(r_unc["contractive"])
+        self.assertIsNone(r_unc["recommended_halt_step"])
+        self.assertEqual(r_unc["halt_reason"], "tolerance_not_reached")
 
     def test_equivariant_bus_decompose_cyclic_and_symmetric(self) -> None:
         # Pure cyclic shift (exact Z_4 equivariant, NOT S_4 equivariant by Schur's Lemma)
