@@ -9,6 +9,7 @@ import unittest
 import numpy as np
 
 from scry.circuit_extras import (
+    composite_kv_scores,
     gqa_group_balance,
     ov_spectrum_sign,
     split_gate_up,
@@ -16,6 +17,7 @@ from scry.circuit_extras import (
 from scry.gauge_invariants import (
     analyze_composite_bilinear,
     ov_factors_from_weights,
+    qk_factors_from_weights,
 )
 from scry.gauge_transforms import (
     apply_global_residual_rotation,
@@ -23,7 +25,7 @@ from scry.gauge_transforms import (
     sample_haar_orthogonal,
     sample_vo_group_transforms,
 )
-from scry.core import build_kv_budget_mask
+from scry.core import ScalingOptions, build_kv_budget_mask
 
 
 class TestUnitOvAndKv(unittest.TestCase):
@@ -136,8 +138,8 @@ class TestUnitOvAndKv(unittest.TestCase):
                     "o_mean_ret": o_g.mean(axis=1).tolist(),
                     "q_mean_ret": q_g.mean(axis=1).tolist(),
                 },
-                "ov": {"m1_collapse": ov_m1, "retention": list(ov_ret), "unit_normalized": unit, "scaling": {"raw": {"converged": True}, "rotated": {"converged": True}}},
-                "qk": {"m1_collapse": qk_m1, "retention": list(qk_ret), "unit_normalized": unit, "scaling": {"raw": {"converged": True}, "rotated": {"converged": True}}},
+                "ov": {"raw_cond": ov_m1, "m1_collapse": ov_m1, "retention": list(ov_ret), "unit_normalized": unit, "scaling": {"raw": {"converged": True}, "rotated": {"converged": True}}},
+                "qk": {"raw_cond": qk_m1, "m1_collapse": qk_m1, "retention": list(qk_ret), "unit_normalized": unit, "scaling": {"raw": {"converged": True}, "rotated": {"converged": True}}},
                 "qk_eff_rank": {"group_mean_eff_rank": list(qk_er), "group_low_rank_score": [1.0 / x for x in qk_er]},
             }
 
@@ -179,6 +181,40 @@ class TestUnitOvAndKv(unittest.TestCase):
         np.testing.assert_allclose(u_sp, wu)
         with self.assertRaises(ValueError):
             split_gate_up(rng.standard_normal((13, 16)))
+
+    def test_unit_ov_qk_mask_exact_od_and_gl_invariance(self):
+        rng = np.random.default_rng(77)
+        d, n_h, n_kv, d_h = 24, 4, 2, 4
+        solver = ScalingOptions(max_iter=200, tol=1e-9)
+        r_orth = sample_haar_orthogonal(d, rng)
+        rows_raw, rows_rot = [], []
+        for li in range(4):
+            wq = rng.standard_normal((n_h * d_h, d)) * (1.0 + 0.3 * li)
+            wk = rng.standard_normal((n_kv * d_h, d)) * 0.5
+            wv = rng.standard_normal((n_kv * d_h, d)) * 0.5
+            wo = rng.standard_normal((d, n_h * d_h)) * (0.4 + 0.4 * li)
+            if li == 2:
+                # Plant a strong low-rank shared OV subspace on layer 2 to avoid near-ties
+                u_p = sample_haar_orthogonal(d, rng)[:, :2]
+                wo[:, : 2 * d_h] = (u_p @ rng.standard_normal((2, 2 * d_h))) * 3.0
+            a_g = sample_vo_group_transforms(n_kv, d_h, mode="general", kappa=20.0, rng=rng)
+            wv_g, wo_g = apply_vo_gauge(wv, wo, a_g, n_heads=n_h, n_kv_heads=n_kv)
+            wq_r, wk_r, wv_r, wo_r = apply_global_residual_rotation(wq, wk, wv_g, wo_g, r_orth)
+            for dst, (q_m, k_m, v_m, o_m) in ((rows_raw, (wq, wk, wv, wo)), (rows_rot, (wq_r, wk_r, wv_r, wo_r))):
+                ov_r, _ = analyze_composite_bilinear(*ov_factors_from_weights(v_m, o_m, n_h, n_kv), core_shape=(4, 8, 8), seed=10 + li, unit_normalize=True, solver=solver)
+                qk_r, _ = analyze_composite_bilinear(*qk_factors_from_weights(q_m, k_m, n_h, n_kv), core_shape=(4, 8, 8), seed=20 + li, unit_normalize=True, solver=solver)
+                dst.append({
+                    "layer": li, "n_heads": n_h, "n_kv_heads": n_kv,
+                    "o_m2": 1.0, "q_m2": 1.0, "o_retention": [0.5] * n_h, "q_retention": [0.5] * n_h,
+                    "kv_groups": {"o_max_ret": [0.5] * n_kv, "o_mean_ret": [0.5] * n_kv, "q_mean_ret": [0.5] * n_kv},
+                    "ov": ov_r, "qk": qk_r,
+                })
+        s0 = composite_kv_scores(rows_raw, "unit_ov_qk")
+        s1 = composite_kv_scores(rows_rot, "unit_ov_qk")
+        np.testing.assert_allclose(s0, s1, rtol=1e-7, atol=1e-7)
+        m0 = build_kv_budget_mask(rows_raw, full_frac=0.25, policy="unit_ov_qk")
+        m1 = build_kv_budget_mask(rows_rot, full_frac=0.25, policy="unit_ov_qk")
+        self.assertEqual(m0["full_kv_mask"], m1["full_kv_mask"])
 
 
 if __name__ == "__main__":

@@ -289,15 +289,16 @@ def composite_kv_scores(layer_rows: Sequence[dict], policy: str) -> np.ndarray:
 
     def _comp_side(field: str, use_max: bool) -> np.ndarray:
         out = np.empty((n_layers, n_kv), dtype=np.float64)
+        metric_key = "raw_cond" if policy == "unit_ov_qk" else "m1_collapse"
         for i, row in enumerate(layer_rows):
-            if field not in row or row[field].get("m1_collapse") is None:
-                raise ValueError(f"Policy {policy!r} requires --compare (missing {field!r} on layer {row.get('layer', i)})")
+            if field not in row or row[field].get(metric_key) is None:
+                raise ValueError(f"Policy {policy!r} requires --compare (missing {field!r}.{metric_key} on layer {row.get('layer', i)})")
             if policy == "unit_ov_qk" and not row[field].get("unit_normalized", False):
                 raise ValueError("Policy 'unit_ov_qk' requires --unit-composites (unit-normalized OV/QK)")
-            collapse = float(row[field]["m1_collapse"])
-            if not math.isfinite(collapse) or collapse <= 0:
-                raise ValueError("Invalid composite condition ratio")
-            score = math.log(max(collapse, 1.0))
+            val = float(row[field][metric_key])
+            if not math.isfinite(val) or val <= 0:
+                raise ValueError(f"Invalid composite {metric_key}")
+            score = math.log(max(val, 1.0))
             ret = np.asarray(row[field]["retention"], dtype=np.float64)
             if (ret.shape != (n_heads,) or not np.isfinite(ret).all()
                     or np.any(ret < 0) or np.any(ret > 1 + 1e-9)):
