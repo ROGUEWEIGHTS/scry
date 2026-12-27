@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 from .anatomy import extract_team_subspace, head_core_retention
 from .circuit_extras import (
