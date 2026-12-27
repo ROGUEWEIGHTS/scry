@@ -31,7 +31,7 @@ def parse_args():
     parser.add_argument("--heatmap", type=Path, help="Write offline HTML for --checkpoints")
     circuit_cli.options(parser, mode)
     mode.add_argument("--loop", action="store_true",
-                      help="GLM Loop 5B or Inkling Mini core weights, or visit comparisons with --token-ids")
+                      help="Audit looped core weights (LoomVResLoopPlus FP32/GeoQ4, GLM Loop 5B, Inkling Mini), or visit traces with --token-ids")
     mode.add_argument("--bus-equivariance", action="store_true",
                       help="Decompose multi-bus / mHC mixing operators (Qwen4, GLM-5.3, DeepSeek-V4.1) into trivial vs rotating/private irreps")
     mode.add_argument("--functional", nargs=2, metavar=("TARGET", "DONOR"),

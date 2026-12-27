@@ -1,6 +1,17 @@
 # Static and visit-level scans for looped models
 
-`scry --loop` inspects recurrent/looped Transformer checkpoints (such as `jm2787/GLM5.4-5B-1130` and `Goodfire/Inkling-2-Mini*`) statically on CPU from safetensors weights, and optionally records per-visit activations via MLX when `--token-ids` is supplied.
+`scry --loop` inspects recurrent/looped Transformer checkpoints (including `RogueWeights/Loom-Core-150M-v1` `LoomVResLoopPlus` FP32/GeoQ4, `jm2787/GLM5.4-5B-1130`, and `Goodfire/Inkling-2-Mini*`) statically on CPU from safetensors weights, and optionally records per-visit activations via MLX when `--token-ids` is supplied (GLM/Inkling).
+
+## LoomVResLoopPlus (`Loom-Core-150M-v1`) checkpoints
+
+Pure-CPU `--loop` auto-detects both full-FP32 (`weights_LoomVResLoop*.safetensors`) and `GeoQ4` (`config_geoq4.json` + `weights_geoq4.safetensors`) bundles without MLX or a GPU. It unpacks core attention operators in FP64 and emits:
+- **Resolvent holomorphy** (`spectral_radius`, `pole_margin = 1 - rho`, Kreiss lower bound, dynamical zeta)
+- **Full-depth Euler log-det spectrum** (`bottleneck_layers`, per-layer effective rank & log-volume)
+- **Canonical loop height** (`estimated_gamma`, `canonical_height_cv`, `recommended_halt_step`)
+
+```sh
+scry --loop --model-dir /path/to/Loom-Core-150M-v1 --out /tmp/loom_core_loop.json
+```
 
 ## Quickstart
 

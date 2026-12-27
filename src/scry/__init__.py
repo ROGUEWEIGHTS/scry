@@ -1,4 +1,4 @@
-# Depends on: __future__, scry.{anatomy,circuit_extras,core,eval_helpers,gauge_invariants,metrics,mlp_gauge,modern_routing,norm_fold}.
+# Depends on: __future__, scry.{anatomy,circuit_extras,cohomological_spectral,core,eval_helpers,gauge_invariants,metrics,mlp_gauge,modern_routing,norm_fold,quiver_invariants}.
 # Provides: Top-level public API and package version for scry.
 """scry: Zero-data 3D tensor-geometry weight scanner for language models."""
 

@@ -22,7 +22,7 @@
 | **Which attention heads & layers actually drive circuits?** | Gauge-invariant 3D `unit_OV`/`QK` composites (`GL(d_h) × O(D)` invariant to `10⁻¹³`), multi-hop `scry-track` circuits, and quiver path invariants | Blindly isolates retrieval, arithmetic, push–pull, and `0/112` dead-head checks |
 | **How far can I compress KV cache without breaking retrieval?** | Static retention-cliff head teams & zero-data streaming KV masks (`--policy unit_ov_qk`) | **4.56× smaller 128K KV cache at +30.6% speed** on Qwen4 (`K2/V4+Idx8`) |
 | **Is a looped / recurrent transformer contractive & where should it halt?** | Pure-CPU `--loop` resolvent holomorphy (`ρ < 1`), Euler log-det spectrum, and canonical loop height | Independently recovers exact **`halt_step = 4`** (`CV = 0.00011`) on a `144M` looped core |
-| **How does a multi-bus (`mHC` / hyper-connection) model split its residual streams?** | `--bus-equivariance` $\mathbb{Z}_B / S_B$ irrep decomposition & channel auto-tagging | Exposes `99.75%` $S_4$ equivariance & verbatim vs. semantic buses across Qwen4, GLM-5.3, and DeepSeek-V4.1 |
+| **How does a multi-bus (`mHC` / hyper-connection) model split its residual streams?** | `--bus-equivariance` $\mathbb{Z}_B / S_B$ irrep decomposition & channel auto-tagging | Separates `97.5%` $\mathbb{Z}_4$-equivariant rotating `mHC` (`99.75%` doubly-stochastic subspace split) from asymmetric verbatim/semantic Split-RAM across Qwen4, GLM-5.3, and DeepSeek-V4.1 |
 | **What changed across training checkpoints or a LoRA fine-tune?** | Weight-space timeline diffs (`--checkpoints` + offline HTML heatmaps) and `scry.lora_diff` | Reveals circuit depth-ordering (`L_ret ≤ L_add`) and greedy early lock-in |
 
 ---
@@ -44,8 +44,9 @@
 
 ```bash
 # Pure-CPU install (Linux / macOS / Windows) — numpy, scipy, safetensors only
+git clone https://github.com/rogueweights/scry.git && cd scry
 pip install -e .
-python -m unittest discover -s tests -v   # 159+ pure-CPU tests
+python -m unittest discover -s tests -v   # 160 pure-CPU tests
 
 # Optional extras: Hugging Face tokenizers ([hf]) or Apple Silicon replay ([mlx])
 pip install -e ".[hf]"

@@ -7,7 +7,7 @@ All notable changes to `scry` are documented in this file.
 ### Added
 - **Quiver Path Invariants & Cohomological Spectral Diagnostics (`quiver_invariants.py`, `cohomological_spectral.py`):** Pure-FP64 `GL(d_h)×O(D)` multi-hop quiver path cores & loop traces, Kempf–Ness SwiGLU monomial balancing, unit-disk **Resolvent Holomorphy** (`pole_margin`, Kreiss lower bound, dynamical zeta), full-depth **Euler log-det** bottleneck detection, **Canonical Loop Height** (`estimated_gamma`, `recommended_halt_step`), SPD positive-Laplace depth kernels, and cyclic/symmetric multi-bus irrep dissection.
 - **Native `LoomVResLoopPlus` (`Loom-Core-150M-v1`) Pure-CPU Loop Scanning (`scry --loop`):** Directly audits both full-FP32 `.safetensors` and `GeoQ4` `LoomVResLoopPlus` checkpoints on pure CPU (verifying unit-disk holomorphy `pole_margin=0.9967`, canonical loop height `CV=4.2e-5`, and `0/112` dead heads).
-- **Multi-Bus Equivariance Auto-Tagging (`scry --bus-equivariance`):** Automatically dissects 4-stream hyper-connection / `mHC` bus matrices across `Qwen4`, `GLM-5.3`, and `DeepSeek-V4.1` (`99.75%` $S_4$-equivariant rotating irrep vs asymmetric split-bus).
+- **Multi-Bus Equivariance Auto-Tagging (`scry --bus-equivariance`):** Automatically dissects 4-stream hyper-connection / `mHC` bus matrices across `Qwen4`, `GLM-5.3`, and `DeepSeek-V4.1` (distinguishing `97.5%` $\mathbb{Z}_4$-equivariant rotating `mHC` with `99.75%` doubly-stochastic subspace split from Schur $S_4$ exchangeable and asymmetric split-bus architectures).
 
 ## [0.2.0] — 2026-12-26
 

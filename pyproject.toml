@@ -42,7 +42,8 @@ dev = ["pytest>=8.0"]
 [project.urls]
 Homepage = "https://rogueweights.com"
 Repository = "https://github.com/rogueweights/scry"
-Paper = "https://doi.org/10.5281/zenodo.25643571"
+"Paper 1 (scry)" = "https://doi.org/10.5281/zenodo.25643571"
+"Paper 2 (Hidden OS)" = "https://doi.org/10.5281/zenodo.25676413"
 "Hugging Face" = "https://huggingface.co/RogueWeights"
 
 [project.scripts]
