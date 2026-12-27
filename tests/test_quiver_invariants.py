@@ -79,6 +79,13 @@ class TestQuiverInvariants(unittest.TestCase):
         self.assertAlmostEqual(inv_neg["loop_traces"]["tr_p1"], -float(r), places=12)
         self.assertAlmostEqual(inv_pos["loop_sign_ratio"], 1.0, places=12)
         self.assertAlmostEqual(inv_neg["loop_sign_ratio"], -1.0, places=12)
+        # Regression: unequal-spectrum PSD diag(1, 0.25), indefinite, and zero operators stay strictly in [-1, 1]
+        inv_uneq = quiver_path_invariants([(np.diag([1.0, 0.25, 0.0]), np.eye(3))])
+        self.assertAlmostEqual(inv_uneq["loop_sign_ratio"], 1.0, places=12)
+        inv_indef = quiver_path_invariants([(np.diag([1.0, -0.25, 0.0]), np.eye(3))])
+        self.assertAlmostEqual(inv_indef["loop_sign_ratio"], 0.75 / 1.25, places=12)
+        inv_zero = quiver_path_invariants([(np.zeros((4, 2)), np.zeros((2, 4)))])
+        self.assertEqual(inv_zero["loop_sign_ratio"], 0.0)
         # Aligned reader gets enrichment == D / r (16.0); orthogonal reader gets 0.0
         self.assertAlmostEqual(inv_pos["reader_enrichment"], d_model / float(r), places=11)
         orth_reader = _haar_orth(d_model, rng)[:, :r]

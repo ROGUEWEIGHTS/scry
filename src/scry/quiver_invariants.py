@@ -99,10 +99,11 @@ def quiver_path_invariants(
             traces[f"tr_p{p}"] = float(np.trace(m_pow))
 
     tr1 = traces.get("tr_p1", float(np.trace(m_loop)))
-    # Normalized loop trace in [-1, 1] for symmetric/skew-symmetric push-pull detection:
-    # For rank-r identity +I: tr1 / (sqrt(r) * ||P||_F) = +1; for -I: -1.
+    # Normalized loop trace in [-1, 1] by exact nuclear norm (|Tr(P)| <= sum_i sigma_i = ||P||_*):
+    # +1.0 on any PSD copy operator, -1.0 on any NSD suppressor, 0.0 on zero operator.
     rank_eff = _effective_rank(svs)
-    loop_sign_ratio = float(tr1 / max(math.sqrt(max(rank_eff, 1.0)) * path_frob, 1e-30))
+    nuclear_norm = float(np.sum(svs))
+    loop_sign_ratio = float(tr1 / nuclear_norm) if nuclear_norm > 0.0 else 0.0
     loop_spectral_radius = float(np.max(np.abs(np.linalg.eigvals(m_loop)))) if m_loop.size else 0.0
 
     out: dict[str, Any] = {
