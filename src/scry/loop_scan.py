@@ -68,14 +68,26 @@ def _unpack_affine_q4(packed: np.ndarray, scales: np.ndarray, biases: np.ndarray
     return q * np.repeat(scales.astype(np.float64), int(group_size), axis=1) + np.repeat(biases.astype(np.float64), int(group_size), axis=1)
 
 
-def _scan_loom_geoq4_loop(path: Path) -> dict:
-    """Pure-CPU spectral/cohomological scan of a LoomVResLoopPlus GeoQ4 checkpoint."""
+def _scan_loom_vresloop(path: Path) -> dict:
+    """Pure-CPU spectral/cohomological scan of a LoomVResLoopPlus GeoQ4 or full-FP32 checkpoint."""
     from safetensors import safe_open
 
-    meta = json.loads((path / "config_geoq4.json").read_text())
-    cfg = meta.get("cfg", meta)
-    gq = meta.get("geoq4", {"bits": 4, "group_size": 64})
-    bits, gs = int(gq.get("bits", 4)), int(gq.get("group_size", 64))
+    if (path / "config_geoq4.json").is_file() and (path / "weights_geoq4.safetensors").is_file():
+        meta = json.loads((path / "config_geoq4.json").read_text())
+        cfg = meta.get("cfg", meta)
+        gq = meta.get("geoq4", {"bits": 4, "group_size": 64})
+        bits, gs = int(gq.get("bits", 4)), int(gq.get("group_size", 64))
+        st_path = path / "weights_geoq4.safetensors"
+        fmt = "loom_vres_loop_geoq4"
+    else:
+        st_cands = sorted(path.glob("weights_LoomVResLoop*.safetensors"))
+        res_cands = sorted(path.glob("result_LoomVResLoop*.json"))
+        st_path = st_cands[0]
+        meta = json.loads(res_cands[0].read_text()) if res_cands else {}
+        cfg = meta.get("cfg", meta.get("config", {}))
+        bits, gs = 4, 64
+        fmt = "loom_vres_loop_fp32"
+
     n_core = int(cfg.get("core_layers", 3))
     n_heads = int(cfg.get("n_heads", 16))
     n_kv = int(cfg.get("n_kv_heads", 4))
@@ -83,7 +95,6 @@ def _scan_loom_geoq4_loop(path: Path) -> dict:
     d_h = d_model // n_heads
     repeat = n_heads // n_kv
 
-    st_path = path / "weights_geoq4.safetensors"
     core_ops: list[np.ndarray] = []
     with safe_open(str(st_path), framework="numpy") as sf:
         keys = set(sf.keys())
@@ -122,7 +133,7 @@ def _scan_loom_geoq4_loop(path: Path) -> dict:
     height = canonical_loop_height(np.stack(traj, axis=0), halt_rel_tol=0.02)
 
     return {
-        "model": "loom_vres_loop_geoq4",
+        "model": fmt,
         "snapshot": path.resolve().name,
         "core_layers": n_core,
         "d_model": d_model,
@@ -134,8 +145,8 @@ def _scan_loom_geoq4_loop(path: Path) -> dict:
 
 
 def run(path, tokens):
-    if (path / "config_geoq4.json").is_file() and (path / "weights_geoq4.safetensors").is_file():
-        return _scan_loom_geoq4_loop(path)
+    if ((path / "config_geoq4.json").is_file() and (path / "weights_geoq4.safetensors").is_file()) or list(path.glob("weights_LoomVResLoop*.safetensors")):
+        return _scan_loom_vresloop(path)
     config = json.loads((path / "config.json").read_text())
     report = layout(config)
     if report["model"] == "inkling2_loop":
