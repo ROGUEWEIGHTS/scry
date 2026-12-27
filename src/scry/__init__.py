@@ -31,6 +31,18 @@ from .modern_routing import (
     summarize_value_residual,
 )
 from .norm_fold import fold_attn_norms
+from .quiver_invariants import (
+    balance_swiglu_for_quant,
+    quiver_path_core,
+    quiver_path_invariants,
+)
+from .cohomological_spectral import (
+    canonical_loop_height,
+    equivariant_bus_decompose,
+    layer_euler_logdet_spectrum,
+    positive_laplace_depth_kernel,
+    resolvent_holomorphy_audit,
+)
 
 __all__ = [
     "__version__",
@@ -42,19 +54,27 @@ __all__ = [
     "analyze_layer_qo",
     "analyze_mlp_layer",
     "analyze_value_residual_layer",
+    "balance_swiglu_for_quant",
     "build_kv_budget_mask",
     "canonical_balanced_gated_mlp",
+    "canonical_loop_height",
     "composite_kv_scores",
     "discover_checkpoint_layout",
+    "equivariant_bus_decompose",
     "extract_team_subspace",
     "fold_attn_norms",
     "gqa_group_balance",
     "head_core_retention",
     "hosvd_core",
+    "layer_euler_logdet_spectrum",
     "ov_factors_from_weights",
     "ov_spectrum_sign",
+    "positive_laplace_depth_kernel",
     "qk_effective_rank_groups",
     "qk_factors_from_weights",
+    "quiver_path_core",
+    "quiver_path_invariants",
+    "resolvent_holomorphy_audit",
     "scan_bus_coupling",
     "static_cliff_team",
     "summarize_value_residual",
