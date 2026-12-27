@@ -1,11 +1,17 @@
-# Depends on: json, numpy, pathlib, scry.functional_math, scry.glm_layout, scry.inkling_math, scry.inkling_scan, scry.inkling_trace, scry.io_safetensors, scry.loop_math, scry.loop_trace, sys.
-# Provides: Dispatch scry core scans and optional token replay for GLM Loop and Inkling Mini.
+# Depends on: json, math, numpy, pathlib, safetensors, scry.cohomological_spectral, scry.functional_math, scry.glm_layout, scry.inkling_math, scry.inkling_scan, scry.inkling_trace, scry.io_safetensors, scry.loop_math, scry.loop_trace, sys.
+# Provides: Dispatch scry core scans and optional token replay for GLM Loop, Inkling Mini, and LoomVResLoopPlus GeoQ4 looped checkpoints (with resolvent holomorphy, Euler log-det, and canonical loop height).
 import json
+import math
 import sys
 from pathlib import Path
 
 import numpy as np
 
+from .cohomological_spectral import (
+    canonical_loop_height,
+    layer_euler_logdet_spectrum,
+    resolvent_holomorphy_audit,
+)
 from .functional_math import cosine
 from .io_safetensors import _read_header, load_tensor_f32, resolve_shard
 from .loop_math import decode, validate_ids
@@ -53,7 +59,83 @@ def projection(path, name, entry):
     return dict(shape=shape, frobenius_by_group_and_part=np.sqrt(squared).tolist())
 
 
+def _unpack_affine_q4(packed: np.ndarray, scales: np.ndarray, biases: np.ndarray, *, bits: int = 4, group_size: int = 64) -> np.ndarray:
+    """Pure-CPU NumPy dequantizer matching MLX affine uint32 group quantization (LSB-first)."""
+    per_word = 32 // int(bits)
+    mask = np.uint32((1 << int(bits)) - 1)
+    shifts = np.arange(0, 32, int(bits), dtype=np.uint32)
+    q = ((packed.astype(np.uint32)[..., None] >> shifts) & mask).reshape(packed.shape[0], packed.shape[1] * per_word).astype(np.float64)
+    return q * np.repeat(scales.astype(np.float64), int(group_size), axis=1) + np.repeat(biases.astype(np.float64), int(group_size), axis=1)
+
+
+def _scan_loom_geoq4_loop(path: Path) -> dict:
+    """Pure-CPU spectral/cohomological scan of a LoomVResLoopPlus GeoQ4 checkpoint."""
+    from safetensors import safe_open
+
+    meta = json.loads((path / "config_geoq4.json").read_text())
+    cfg = meta.get("cfg", meta)
+    gq = meta.get("geoq4", {"bits": 4, "group_size": 64})
+    bits, gs = int(gq.get("bits", 4)), int(gq.get("group_size", 64))
+    n_core = int(cfg.get("core_layers", 3))
+    n_heads = int(cfg.get("n_heads", 16))
+    n_kv = int(cfg.get("n_kv_heads", 4))
+    d_model = int(cfg.get("d_model", 1024))
+    d_h = d_model // n_heads
+    repeat = n_heads // n_kv
+
+    st_path = path / "weights_geoq4.safetensors"
+    core_ops: list[np.ndarray] = []
+    with safe_open(str(st_path), framework="numpy") as sf:
+        keys = set(sf.keys())
+
+        def _get_mat(prefix: str) -> np.ndarray:
+            w = sf.get_tensor(f"{prefix}.weight")
+            if f"{prefix}.scales" in keys:
+                return _unpack_affine_q4(w, sf.get_tensor(f"{prefix}.scales"), sf.get_tensor(f"{prefix}.biases"), bits=bits, group_size=gs)
+            return np.asarray(w, dtype=np.float64)
+
+        for li in range(n_core):
+            wo = _get_mat(f"core.{li}.attn.o_proj")
+            wv = _get_mat(f"core.{li}.attn.v_proj")
+            v_exp = np.repeat(wv.reshape(n_kv, d_h, d_model), repeat, axis=0).reshape(d_model, d_model)
+            core_ops.append((wo @ v_exp) / float(n_heads))
+
+    loop_prod = np.eye(d_model, dtype=np.float64)
+    for op in core_ops:
+        loop_prod = op @ loop_prod
+    u_l, _, _ = np.linalg.svd(loop_prod, full_matrices=False)
+    r_sub = min(32, d_model)
+    q_sub = u_l[:, :r_sub]
+    z_gate = 0.63
+    t_core_sub = z_gate * (q_sub.T @ loop_prod @ q_sub)
+
+    euler = layer_euler_logdet_spectrum(core_ops, subspace_basis=q_sub)
+    holo = resolvent_holomorphy_audit(t_core_sub)
+
+    rng = np.random.default_rng(20261227)
+    b_in = rng.standard_normal(r_sub)
+    h = np.zeros(r_sub, dtype=np.float64)
+    traj = [h.copy()]
+    for _ in range(12):
+        h = (1.0 - z_gate) * h + z_gate * (t_core_sub @ h + b_in)
+        traj.append(h.copy())
+    height = canonical_loop_height(np.stack(traj, axis=0), halt_rel_tol=0.02)
+
+    return {
+        "model": "loom_vres_loop_geoq4",
+        "snapshot": path.resolve().name,
+        "core_layers": n_core,
+        "d_model": d_model,
+        "k_eval_loops": int(cfg.get("k_eval_loops", 4)),
+        "layer_euler_logdet": euler,
+        "resolvent_holomorphy": holo,
+        "canonical_loop_height": height,
+    }
+
+
 def run(path, tokens):
+    if (path / "config_geoq4.json").is_file() and (path / "weights_geoq4.safetensors").is_file():
+        return _scan_loom_geoq4_loop(path)
     config = json.loads((path / "config.json").read_text())
     report = layout(config)
     if report["model"] == "inkling2_loop":

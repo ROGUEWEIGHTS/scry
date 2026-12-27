@@ -105,6 +105,30 @@ class TestCohomologicalSpectral(unittest.TestCase):
         eigs = np.linalg.eigvalsh(k_mat)
         self.assertGreater(float(eigs[0]), 0.0)
 
+    def test_loop_scan_dispatches_loom_geoq4_checkpoint_pure_cpu(self) -> None:
+        import json
+        from pathlib import Path
+        import tempfile
+        from safetensors.numpy import save_file
+        from scry.loop_scan import run as loop_scan_run
+
+        rng = np.random.default_rng(99)
+        d, n_h, n_kv = 64, 4, 2
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td)
+            cfg = {"cfg": {"d_model": d, "n_heads": n_h, "n_kv_heads": n_kv, "core_layers": 2, "k_eval_loops": 4}, "geoq4": {"bits": 4, "group_size": 32}}
+            (p / "config_geoq4.json").write_text(json.dumps(cfg))
+            tensors = {}
+            for li in range(2):
+                tensors[f"core.{li}.attn.o_proj.weight"] = (rng.standard_normal((d, d)) * 0.08).astype(np.float32)
+                tensors[f"core.{li}.attn.v_proj.weight"] = (rng.standard_normal((d // 2, d)) * 0.08).astype(np.float32)
+            save_file(tensors, str(p / "weights_geoq4.safetensors"))
+            rep = loop_scan_run(p, None)
+            self.assertEqual(rep["model"], "loom_vres_loop_geoq4")
+            self.assertTrue(rep["resolvent_holomorphy"]["holomorphic_unit_disk"])
+            self.assertEqual(rep["layer_euler_logdet"]["n_layers"], 2)
+            self.assertTrue(rep["canonical_loop_height"]["contractive"])
+
 
 if __name__ == "__main__":
     unittest.main()
