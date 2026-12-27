@@ -302,10 +302,14 @@ def equivariant_bus_decompose(
         if float(q_full[:, 0] @ u_triv[:, 0]) < 0:
             q_full[:, 0] = -q_full[:, 0]
         m_blk = q_full.T @ m @ q_full
+        m_std = m_blk[1:, 1:]
         e_triv = float(m_blk[0, 0] ** 2)
-        e_std = float(np.sum(m_blk[1:, 1:] ** 2))
+        e_std = float(np.sum(m_std ** 2))
         e_cross = float(np.sum(m_blk[0, 1:] ** 2) + np.sum(m_blk[1:, 0] ** 2))
-        rho_std = float(np.max(np.abs(np.linalg.eigvals(m_blk[1:, 1:]))))
+        # By Schur's Lemma, S_B-equivariance requires BOTH e_cross == 0 AND M_std == c * I_{B-1}.
+        c_std = float(np.trace(m_std)) / float(b - 1)
+        e_std_nonscalar = float(np.sum((m_std - c_std * np.eye(b - 1, dtype=np.float64)) ** 2))
+        rho_std = float(np.max(np.abs(np.linalg.eigvals(m_std))))
         return {
             "group": "symmetric",
             "n_buses": b,
@@ -320,7 +324,8 @@ def equivariant_bus_decompose(
             },
             "trivial_energy_frac": round(e_triv / tot_sq, 6),
             "nontrivial_energy_frac": round(e_std / tot_sq, 6),
-            "equivariance_defect": round(math.sqrt(max(e_cross, 0.0) / tot_sq), 6),
+            "subspace_split_defect": round(math.sqrt(max(e_cross, 0.0) / tot_sq), 6),
+            "equivariance_defect": round(math.sqrt(max(e_cross + e_std_nonscalar, 0.0) / tot_sq), 6),
         }
 
     raise ValueError(f"Unsupported group {group!r}; expected 'cyclic' or 'symmetric'")

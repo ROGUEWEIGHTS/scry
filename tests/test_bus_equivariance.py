@@ -57,9 +57,25 @@ class TestBusEquivariance(unittest.TestCase):
             dtype=np.float64,
         )
         res_sp = tag_bus_channels([("L10.hc", split)])
+        self.assertEqual(res_sp["dominant_symmetry"], "asymmetric_split_bus")
         tags = {r["bus"]: r["role_tag"] for r in res_sp["bus_channel_tags"]}
         self.assertEqual(tags["s3"], "sealed_readonly_tape")
         self.assertEqual(tags["s0"], "trivial_broadcast")
+        self.assertEqual(tags["s1"], "private_working_memory")
+        self.assertEqual(tags["s2"], "private_working_memory")
+
+        # Doubly-stochastic 2+2 Split-RAM must be classified asymmetric_split_bus (NOT symmetric_s_b)
+        ds_split = np.array(
+            [[0.8, 0.2, 0.0, 0.0], [0.2, 0.8, 0.0, 0.0], [0.0, 0.0, 0.9, 0.1], [0.0, 0.0, 0.1, 0.9]],
+            dtype=np.float64,
+        )
+        res_ds_sp = tag_bus_channels([("L5.ds", ds_split)])
+        self.assertEqual(res_ds_sp["dominant_symmetry"], "asymmetric_split_bus")
+
+        # Verify sinkhorn_knopp doubly-stochastic row/col sums
+        sk = sinkhorn_knopp(np.array([[2.0, -1.0, 0.5, 0.0], [0.0, 3.0, -2.0, 1.0], [-1.0, 0.0, 4.0, -0.5], [1.0, 1.0, -1.0, 2.0]]), n_iters=100)
+        np.testing.assert_allclose(sk.sum(axis=1), 1.0, atol=1e-10)
+        np.testing.assert_allclose(sk.sum(axis=0), 1.0, atol=1e-10)
 
     def test_checkpoint_discovery_across_three_architectures(self) -> None:
         with tempfile.TemporaryDirectory() as td:

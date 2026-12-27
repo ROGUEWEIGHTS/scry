@@ -82,17 +82,37 @@ class TestCohomologicalSpectral(unittest.TestCase):
         self.assertEqual(res["recommended_halt_step"], 7)
 
     def test_equivariant_bus_decompose_cyclic_and_symmetric(self) -> None:
-        # Pure cyclic shift (exact Z_4 equivariant) -> zero equivariance defect
+        # Pure cyclic shift (exact Z_4 equivariant, NOT S_4 equivariant by Schur's Lemma)
         shift = np.array([[0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1], [1, 0, 0, 0]], dtype=np.float64)
         c_res = equivariant_bus_decompose(shift, group="cyclic")
         self.assertLess(c_res["equivariance_defect"], 1e-12)
         self.assertAlmostEqual(c_res["trivial_energy_frac"], 0.25, places=6)
+        s_shift = equivariant_bus_decompose(shift, group="symmetric")
+        self.assertLess(s_shift["subspace_split_defect"], 1e-12)
+        self.assertGreater(s_shift["equivariance_defect"], 0.5)
+
+        # Exchangeable S_4 matrix (a*I + b*1*1^T) -> zero Schur S_4 defect
+        exch = 0.6 * np.eye(4, dtype=np.float64) + 0.1 * np.ones((4, 4), dtype=np.float64)
+        s_exch = equivariant_bus_decompose(exch, group="symmetric")
+        self.assertLess(s_exch["equivariance_defect"], 1e-12)
+        self.assertLess(s_exch["subspace_split_defect"], 1e-12)
 
         # Pure symmetric broadcast (1 1^T / 4) -> 100% trivial irrep, zero defect
         bcast = np.full((4, 4), 0.25, dtype=np.float64)
         s_res = equivariant_bus_decompose(bcast, group="symmetric")
         self.assertLess(s_res["equivariance_defect"], 1e-12)
         self.assertAlmostEqual(s_res["trivial_energy_frac"], 1.0, places=6)
+
+        # Doubly-stochastic 2+2 Split-RAM has zero subspace_split_defect yet breaks S_4 AND Z_4
+        ds_split = np.array(
+            [[0.8, 0.2, 0.0, 0.0], [0.2, 0.8, 0.0, 0.0], [0.0, 0.0, 0.9, 0.1], [0.0, 0.0, 0.1, 0.9]],
+            dtype=np.float64,
+        )
+        s_ds = equivariant_bus_decompose(ds_split, group="symmetric")
+        c_ds = equivariant_bus_decompose(ds_split, group="cyclic")
+        self.assertLess(s_ds["subspace_split_defect"], 1e-12)
+        self.assertGreater(s_ds["equivariance_defect"], 0.15)
+        self.assertGreater(c_ds["equivariance_defect"], 0.1)
 
         # Asymmetric Split-RAM matrix breaks S_4 equivariance -> nonzero defect
         split_ram = np.array(
