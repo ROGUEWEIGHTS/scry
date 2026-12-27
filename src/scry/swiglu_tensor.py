@@ -45,6 +45,7 @@ def project_swiglu_core(
     w_down: np.ndarray,
     *,
     core_rank: int = 24,
+    canonical_balance: bool = False,
 ) -> dict:
     """Project trilinear SwiGLU map T(x,y,z) = sum_j (g_j.x)(u_j.y)(d_j.z) onto top-r subspaces."""
     wg = np.asarray(w_gate, dtype=np.float64)
@@ -55,6 +56,15 @@ def project_swiglu_core(
     r = min(int(core_rank), wg.shape[0], wg.shape[1])
     if r < 1:
         raise ValueError("core_rank must be >= 1")
+    if canonical_balance:
+        # Exact diagonal gauge D_j = sqrt(||d_j||_2 / ||u_j||_2) preserves T(x,y,z) and restores D-invariance under truncation.
+        u_n = np.linalg.norm(wu, axis=1)
+        d_n = np.linalg.norm(wd, axis=0)
+        active = (u_n > 1e-30) & (d_n > 1e-30)
+        scale = np.ones_like(u_n)
+        scale[active] = np.sqrt(d_n[active] / u_n[active])
+        wu = wu * scale[:, None]
+        wd = wd / scale[None, :]
 
     u_g, s_g, a_g = _leading_right_subspace(wg, r)
     u_u, s_u, a_u = _leading_right_subspace(wu, r)
@@ -257,9 +267,10 @@ def analyze_swiglu_3tensor(
     core_rank: int = 24,
     max_iter: int = 150,
     rel_eig_floor: float = 1e-3,
+    canonical_balance: bool = False,
 ) -> dict:
     """Compute compact 3-site SwiGLU [SDW] F_theta(C), [EUC] bounds, and 3-leg algebraic structure score."""
-    proj = project_swiglu_core(w_gate, w_up, w_down, core_rank=core_rank)
+    proj = project_swiglu_core(w_gate, w_up, w_down, core_rank=core_rank, canonical_balance=canonical_balance)
     core = proj["core"]
     r = proj["core_rank"]
     sdw = entropic_scaling_f_theta(core, max_iter=max_iter, rel_eig_floor=rel_eig_floor)

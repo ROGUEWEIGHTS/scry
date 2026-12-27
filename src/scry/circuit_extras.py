@@ -389,5 +389,5 @@ def analyze_mlp_layer(
     if include_3tensor:
         from .swiglu_tensor import analyze_swiglu_3tensor
         wg_e, wu_e, wd_e = fold_mlp_norms(w_gate, w_up, w_down, post_norm=post_norm, pre_norm=pre_norm, gemma_unit_offset=gemma_unit_offset)
-        out["swiglu_3tensor"] = analyze_swiglu_3tensor(wg_e, wu_e, wd_e, core_rank=core_rank)
+        out["swiglu_3tensor"] = analyze_swiglu_3tensor(wg_e, wu_e, wd_e, core_rank=core_rank, canonical_balance=True)
     return out

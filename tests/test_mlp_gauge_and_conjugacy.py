@@ -267,6 +267,16 @@ class TestMlpGaugeAndConjugacy(unittest.TestCase):
         self.assertGreater(t_s["slice_concentration"], t_r["slice_concentration"] + 0.30)
         json.dumps(m_s, allow_nan=False)
 
+        # Regression: truncated analyze_swiglu_3tensor(canonical_balance=True) is strictly D-invariant under 50x diagonal skew
+        from scry.mlp_gauge import apply_gated_mlp_diag_scale, sample_positive_diag_scales
+        scales = sample_positive_diag_scales(wu_s.shape[0], kappa=50.0, rng=rng)
+        wg_sk, wu_sk, wd_sk = apply_gated_mlp_diag_scale(wg_s, wu_s, wd_s, scales)
+        t_bal0 = analyze_swiglu_3tensor(wg_s, wu_s, wd_s, core_rank=8, canonical_balance=True)
+        t_bal1 = analyze_swiglu_3tensor(wg_sk, wu_sk, wd_sk, core_rank=8, canonical_balance=True)
+        self.assertAlmostEqual(t_bal0["core_frob"], t_bal1["core_frob"], places=4)
+        self.assertAlmostEqual(t_bal0["f_theta"], t_bal1["f_theta"], places=4)
+        self.assertEqual(t_bal0["trilinear_subspace_alignment"], t_bal1["trilinear_subspace_alignment"])
+
     def test_cli_include_mlp_loads_gemma3_norms_and_3tensor(self):
         rng = np.random.default_rng(20260805)
         d_model, d_ff, n_h, n_kv, d_h = 32, 64, 4, 1, 8
