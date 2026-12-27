@@ -71,11 +71,26 @@ class TestBusEquivariance(unittest.TestCase):
         )
         res_ds_sp = tag_bus_channels([("L5.ds", ds_split)])
         self.assertEqual(res_ds_sp["dominant_symmetry"], "asymmetric_split_bus")
+        self.assertIn("mean_subspace_split_defect", res_ds_sp["symmetric_summary"])
+        self.assertIn("sym_split_defect", res_ds_sp["per_matrix_sample"][0])
 
-        # Verify sinkhorn_knopp doubly-stochastic row/col sums
-        sk = sinkhorn_knopp(np.array([[2.0, -1.0, 0.5, 0.0], [0.0, 3.0, -2.0, 1.0], [-1.0, 0.0, 4.0, -0.5], [1.0, 1.0, -1.0, 2.0]]), n_iters=100)
-        np.testing.assert_allclose(sk.sum(axis=1), 1.0, atol=1e-10)
-        np.testing.assert_allclose(sk.sum(axis=0), 1.0, atol=1e-10)
+        # Exact S_B equivariant matrices (I_4, a*I + b*11^T, uniform 11^T/B) must NOT be tagged rotating_cyclic_mhc
+        for mat in (np.eye(4), 0.6 * np.eye(4) + 0.1 * np.ones((4, 4))):
+            r_sym = tag_bus_channels([("L0.sym", mat)])
+            self.assertEqual(r_sym["dominant_symmetry"], "symmetric_s_b")
+        r_unif = tag_bus_channels([("L0.unif", np.full((4, 4), 0.25))])
+        self.assertEqual(r_unif["dominant_symmetry"], "symmetric_s_b")
+        self.assertTrue(all(t["role_tag"] == "trivial_broadcast" for t in r_unif["bus_channel_tags"]))
+
+        # Verify sinkhorn_knopp doubly-stochastic row/col sums including strongly imbalanced logits
+        sk = sinkhorn_knopp(np.array([[2.0, -1.0, 0.5, 0.0], [0.0, 3.0, -2.0, 1.0], [-1.0, 0.0, 4.0, -0.5], [1.0, 1.0, -1.0, 2.0]]))
+        np.testing.assert_allclose(sk.sum(axis=1), 1.0, atol=1e-8)
+        np.testing.assert_allclose(sk.sum(axis=0), 1.0, atol=1e-8)
+        imbal = np.zeros((4, 4), dtype=np.float64)
+        imbal[0, 0] = 20.0
+        sk_imbal = sinkhorn_knopp(imbal)
+        np.testing.assert_allclose(sk_imbal.sum(axis=1), 1.0, atol=1e-8)
+        np.testing.assert_allclose(sk_imbal.sum(axis=0), 1.0, atol=1e-8)
 
     def test_checkpoint_discovery_across_three_architectures(self) -> None:
         with tempfile.TemporaryDirectory() as td:

@@ -54,6 +54,7 @@ class TestModernRouting(unittest.TestCase):
 
         fused_keys = {
             "model.layers.0.self_attn.qkv_proj.weight",
+            "model.layers.0.mlp.down_proj.weight",
             "model.layers.0.mlp.gate_up_proj.weight",
         }
         got_fused = discover_checkpoint_layout(fused_keys, {"model_type": "custom"})

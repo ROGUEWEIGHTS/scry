@@ -42,15 +42,14 @@ def discover_checkpoint_layout(keys: set[str], cfg: dict | None = None) -> dict:
     _, prefix, attn_sub, fused_qkv = chosen
     layer_ids = sorted({h[0] for h in attn_hits if h[1] == prefix and h[2] == attn_sub})
 
-    mlp_sub = "mlp"
-    fused_gate_up = False
-    for k in sorted(keys):
-        m = _MLP_PROJ_RE.match(k)
-        if m and m.group("prefix") == prefix:
-            mlp_sub = m.group("mlp")
-            if m.group("proj") == "gate_up_proj":
-                fused_gate_up = True
-            break
+    mlp_hits = [
+        (m.group("mlp"), m.group("proj"))
+        for k in sorted(keys)
+        for m in (_MLP_PROJ_RE.match(k),)
+        if m and m.group("prefix") == prefix
+    ]
+    mlp_sub = mlp_hits[0][0] if mlp_hits else "mlp"
+    fused_gate_up = any(proj == "gate_up_proj" for _, proj in mlp_hits)
 
     vres_suffix = None
     for suf in _VRES_SUFFIXES:

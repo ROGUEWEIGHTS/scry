@@ -1,4 +1,4 @@
-# Depends on: __future__, argparse, datetime, gc, hashlib, json, pathlib, resource, sys, time, numpy, safetensors, tokenizers (optional), scry.{__init__,core,diagnostics,hybrid_geometry,io_safetensors}.
+# Depends on: __future__, argparse, datetime, gc, hashlib, json, pathlib, resource (optional), sys, time, numpy, safetensors, tokenizers (optional), scry.{__init__,core,diagnostics,hybrid_geometry,io_safetensors}.
 # Provides: low-RAM CPU-only CLI scanner for hybrid Gated DeltaNet + full-attention + sparse-indexer checkpoints and SHA-256-sealed blind head predictions.
 """CPU-only streaming CLI scanner for hybrid Gated DeltaNet + full-attention HuggingFace checkpoints."""
 
@@ -10,15 +10,16 @@ import gc
 import hashlib
 import json
 from pathlib import Path
-import resource
 import sys
 import time
 from typing import Sequence
+try:
+    import resource
+except ImportError:  # Windows has no POSIX resource module
+    resource = None  # type: ignore[assignment]
 
 import numpy as np
 from safetensors import safe_open
-
-
 from .diagnostics import prepare_readers  # noqa: E402
 from .hybrid_geometry import (  # noqa: E402
     analyze_full_attn_extras, analyze_gated_deltanet_layer, analyze_readout_alignment,
@@ -29,9 +30,15 @@ from . import __version__
 from .core import ScalingOptions  # noqa: E402
 
 
-def _peak_rss_mb() -> float:
+def _peak_rss_mb() -> float | None:
+    if resource is None:
+        return None
     rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return float(rss / (1024.0 * 1024.0)) if sys.platform == "darwin" else float(rss / 1024.0)
+    return round(float(rss / (1024.0 * 1024.0 if sys.platform == "darwin" else 1024.0)), 2)
+
+
+def _fmt_rss(mb: float | None) -> str:
+    return f"{mb:.1f} MB" if mb is not None else "N/A"
 
 
 class TensorStore:
@@ -167,7 +174,10 @@ def build_lm_head_bases(model_dir: Path, store: TensorStore, lm_head_key: str | 
         return {}, {"status": "skipped_no_lm_head"}
     if not tok_path.exists():
         return {}, {"status": "skipped_no_tokenizer"}
-    from tokenizers import Tokenizer
+    try:
+        from tokenizers import Tokenizer
+    except ImportError:
+        return {}, {"status": "skipped_missing_tokenizers"}
 
     tok = Tokenizer.from_file(str(tok_path))
     letter_strs = [chr(c) for c in range(97, 123)] + [" " + chr(c) for c in range(97, 123)] + [chr(c) for c in range(65, 91)]
@@ -290,10 +300,7 @@ def write_frozen_predictions(
 
     preds = {f"L{l:02d}": select_head_predictions(by_layer[l], top_k=top_k, score_key=score_key) for l in targets}
     layers_compat = {
-        str(l): {
-            "predicted_heads": preds[f"L{l:02d}"]["candidate_heads"],
-            "control_heads": preds[f"L{l:02d}"]["control_heads"],
-        }
+        str(l): {"predicted_heads": preds[f"L{l:02d}"]["candidate_heads"], "control_heads": preds[f"L{l:02d}"]["control_heads"]}
         for l in targets
     }
     payload = {
@@ -326,15 +333,13 @@ def run_hybrid_scan(
 
     t0 = time.time()
     lm_bases, lm_meta = ({}, {"status": "skipped_by_flag"}) if skip_lm_head else build_lm_head_bases(model_dir, store, meta["lm_head_key"])
-    stages["init_and_lm_head"] = {"wall_sec": round(time.time() - t0, 3), "peak_rss_mb": round(_peak_rss_mb(), 2)}
-
+    stages["init_and_lm_head"] = {"wall_sec": round(time.time() - t0, 3), "peak_rss_mb": _peak_rss_mb()}
     t1 = time.time()
     linear_rows, rec_bases = _scan_linear_stage(store, meta, lm_bases, subspace_k, seed, solver)
-    stages["linear_attention_scan"] = {"wall_sec": round(time.time() - t1, 3), "peak_rss_mb": round(_peak_rss_mb(), 2)}
-
+    stages["linear_attention_scan"] = {"wall_sec": round(time.time() - t1, 3), "peak_rss_mb": _peak_rss_mb()}
     t2 = time.time()
     full_rows, bus = _scan_full_and_bus_stage(store, meta, rec_bases, pullback_k)
-    stages["full_attn_and_bus_scan"] = {"wall_sec": round(time.time() - t2, 3), "peak_rss_mb": round(_peak_rss_mb(), 2)}
+    stages["full_attn_and_bus_scan"] = {"wall_sec": round(time.time() - t2, 3), "peak_rss_mb": _peak_rss_mb()}
 
     frozen = None
     if freeze_predictions is not None:
@@ -344,48 +349,47 @@ def run_hybrid_scan(
 
     ranked_lin = sorted(linear_rows, key=lambda r: (-r["summary"]["bus_score_top8_mean"], r["layer"]))
     return {
-        "schema_version": "hybrid_geometry_scan.v1",
-        "model_dir": str(model_dir), "config": meta, "lm_head_alignment": lm_meta,
-        "linear_layers": linear_rows, "full_layers": full_rows, "bus_coupling": bus,
+        "schema_version": "hybrid_geometry_scan.v1", "model_dir": str(model_dir), "config": meta,
+        "lm_head_alignment": lm_meta, "linear_layers": linear_rows, "full_layers": full_rows, "bus_coupling": bus,
         "top_linear_layers_by_bus_score": [
-            {"layer": r["layer"], "bus_score_top8_mean": r["summary"]["bus_score_top8_mean"],
-             "o_m2": r["o_m2"], "unit_ov_m1": r["unit_ov"].get("m1_collapse"),
-             "half_life_median": r["decay"]["half_life_median"]}
+            {"layer": r["layer"], "bus_score_top8_mean": r["summary"]["bus_score_top8_mean"], "o_m2": r["o_m2"],
+             "unit_ov_m1": r["unit_ov"].get("m1_collapse"), "half_life_median": r["decay"]["half_life_median"]}
             for r in ranked_lin[:10]
         ],
         "frozen_predictions": frozen,
-        "scan": {"subspace_k": subspace_k, "pullback_k": pullback_k, "seed": seed,
-                 "solver": vars(solver).copy(), "all_converged": all(not r["unfinished_solves"] for r in linear_rows)},
-        "timing_and_memory": {"total_wall_sec": round(time.time() - t_total, 3), "peak_rss_mb": round(_peak_rss_mb(), 2), "stages": stages},
+        "scan": {"subspace_k": subspace_k, "pullback_k": pullback_k, "seed": seed, "solver": vars(solver).copy(),
+                 "all_converged": all(not r["unfinished_solves"] for r in linear_rows)},
+        "timing_and_memory": {"total_wall_sec": round(time.time() - t_total, 3), "peak_rss_mb": _peak_rss_mb(), "stages": stages},
     }
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="scry-hybrid", description="Zero-data 3D Hybrid Geometry Scanner (Gated DeltaNet + Full Attn).")
-    parser.add_argument("--version", action="version", version=f"scry {__version__}")
-    parser.add_argument("--model-dir", type=Path, required=True)
-    parser.add_argument("--out", type=Path, default=None)
-    parser.add_argument("--max-iter", type=int, default=ScalingOptions().max_iter)
-    parser.add_argument("--tol", type=float, default=ScalingOptions().tol)
-    parser.add_argument("--seed", type=int, default=2026)
-    parser.add_argument("--subspace-k", type=int, default=16)
-    parser.add_argument("--skip-lm-head", action="store_true")
-    parser.add_argument("--freeze-predictions", type=Path, default=None)
-    parser.add_argument("--target-layers", type=int, nargs="+", default=None)
-    parser.add_argument("--top-k", type=int, default=8)
+    for flags, kw in (
+        ("--version", {"action": "version", "version": f"scry {__version__}"}),
+        ("--model-dir", {"type": Path, "required": True}), ("--out", {"type": Path, "default": None}),
+        ("--max-iter", {"type": int, "default": ScalingOptions().max_iter}), ("--tol", {"type": float, "default": ScalingOptions().tol}),
+        ("--seed", {"type": int, "default": 2026}), ("--subspace-k", {"type": int, "default": 16}),
+        ("--skip-lm-head", {"action": "store_true"}), ("--freeze-predictions", {"type": Path, "default": None}),
+        ("--target-layers", {"type": int, "nargs": "+", "default": None}), ("--top-k", {"type": int, "default": 8}),
+    ):
+        parser.add_argument(flags, **kw)
     parser.add_argument("--score-key", default="head_unified_ov_score",
                         choices=("head_unified_ov_score", "head_bus_score", "head_memory_write_score", "head_conv_score"))
     args = parser.parse_args()
+    if args.out is not None and args.freeze_predictions is not None:
+        fp = args.freeze_predictions
+        if args.out.resolve() in (fp.resolve(), fp.with_suffix(fp.suffix + ".sha256").resolve()):
+            raise ValueError(f"--out ({args.out}) must not collide with --freeze-predictions ({fp}) or its .sha256 sidecar")
     report = run_hybrid_scan(
-        args.model_dir, subspace_k=args.subspace_k, seed=args.seed,
-        solver=ScalingOptions(args.max_iter, args.tol), skip_lm_head=args.skip_lm_head,
-        freeze_predictions=args.freeze_predictions, target_layers=args.target_layers,
+        args.model_dir, subspace_k=args.subspace_k, seed=args.seed, solver=ScalingOptions(args.max_iter, args.tol),
+        skip_lm_head=args.skip_lm_head, freeze_predictions=args.freeze_predictions, target_layers=args.target_layers,
         top_k=args.top_k, score_key=args.score_key,
     )
     if args.out is not None:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(report, indent=2, allow_nan=False))
-        print(f"Saved hybrid report to {args.out} (peak_rss={report['timing_and_memory']['peak_rss_mb']:.1f} MB)", flush=True)
+        print(f"Saved hybrid report to {args.out} (peak_rss={_fmt_rss(report['timing_and_memory']['peak_rss_mb'])})", flush=True)
 
 
 if __name__ == "__main__":

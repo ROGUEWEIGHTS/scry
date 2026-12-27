@@ -18,14 +18,48 @@ from .cohomological_spectral import equivariant_bus_decompose
 _LAYER_NUM_RE = re.compile(r"\.layers\.(\d+)\.")
 
 
-def sinkhorn_knopp(logits: np.ndarray, *, n_iters: int = 20) -> np.ndarray:
+def sinkhorn_knopp(logits: np.ndarray, *, n_iters: int = 200, tol: float = 1e-9) -> np.ndarray:
     """Project a square logit matrix onto the Birkhoff polytope of doubly-stochastic matrices."""
     arr = np.asarray(logits, dtype=np.float64)
     shifted = arr - float(np.max(arr))
-    mat = np.exp(np.clip(shifted, -40.0, 0.0)) + 1e-12
+    mat = np.exp(np.clip(shifted, -60.0, 0.0)) + 1e-12
+    err = float("inf")
     for _ in range(int(n_iters)):
         mat /= np.maximum(np.sum(mat, axis=1, keepdims=True), 1e-12)
         mat /= np.maximum(np.sum(mat, axis=0, keepdims=True), 1e-12)
+        err = max(
+            float(np.max(np.abs(np.sum(mat, axis=1) - 1.0))),
+            float(np.max(np.abs(np.sum(mat, axis=0) - 1.0))),
+        )
+        if err <= tol:
+            return mat
+    # Quadratic Newton polish on the strictly convex Sinkhorn dual (fixing b_0 = 0) for stiff logits.
+    b = mat.shape[0]
+    log_p = np.log(np.maximum(mat, 1e-300))
+    for _ in range(30):
+        rs, cs = np.sum(mat, axis=1), np.sum(mat, axis=0)
+        err = max(float(np.max(np.abs(rs - 1.0))), float(np.max(np.abs(cs - 1.0))))
+        if err <= tol:
+            break
+        grad = np.concatenate([rs - 1.0, cs[1:] - 1.0])
+        hess = np.zeros((2 * b - 1, 2 * b - 1), dtype=np.float64)
+        hess[:b, :b] = np.diag(rs)
+        hess[:b, b:] = mat[:, 1:]
+        hess[b:, :b] = mat[:, 1:].T
+        hess[b:, b:] = np.diag(cs[1:])
+        delta = np.linalg.solve(hess + 1e-12 * np.eye(2 * b - 1), -grad)
+        da, db = delta[:b], np.concatenate([[0.0], delta[b:]])
+        step = 1.0
+        for _ in range(12):
+            cand = np.exp(np.clip(log_p + step * (da[:, None] + db[None, :]), -700.0, 50.0))
+            c_err = max(float(np.max(np.abs(cand.sum(axis=1) - 1.0))), float(np.max(np.abs(cand.sum(axis=0) - 1.0))))
+            if c_err < err:
+                log_p = log_p + step * (da[:, None] + db[None, :])
+                mat = cand
+                break
+            step *= 0.5
+        else:
+            break
     return mat
 
 
@@ -57,6 +91,7 @@ def tag_bus_channels(
     m_bar = mat_sum / float(len(bus_matrices))
     mean_sym_triv = float(np.mean([r["trivial_energy_frac"] for r in sym_rows]))
     mean_sym_std = float(np.mean([r["nontrivial_energy_frac"] for r in sym_rows]))
+    mean_sym_split_def = float(np.mean([r["subspace_split_defect"] for r in sym_rows]))
     mean_sym_def = float(np.mean([r["equivariance_defect"] for r in sym_rows]))
 
     mean_cyc_triv = float(np.mean([r["trivial_energy_frac"] for r in cyc_rows]))
@@ -68,8 +103,11 @@ def tag_bus_channels(
     )
     mean_cyc_def = float(np.mean([r["equivariance_defect"] for r in cyc_rows]))
 
-    # Auto-tag each bus s0..s{B-1} using irrep dominance + depth-averaged bus coupling
-    is_rotating_mhc = (mean_cyc_rot >= 0.25) and (mean_cyc_def <= 0.12)
+    # Auto-tag each bus s0..s{B-1} using irrep dominance + depth-averaged bus coupling.
+    # Full S_B equivariance (a*I + b*11^T) is a stricter subgroup than Z_B and must win before rotating_mhc.
+    is_symmetric_s_b = mean_sym_def < 0.05
+    is_rotating_mhc = (not is_symmetric_s_b) and (mean_cyc_rot >= 0.25) and (mean_cyc_def <= 0.12)
+    is_uniform_broadcast = is_symmetric_s_b and (mean_sym_triv >= 0.90)
     row_sums = np.maximum(np.sum(np.abs(m_bar), axis=1), 1e-12)
     m_norm = np.abs(m_bar) / row_sums[:, None]
     diag = np.diag(m_norm)
@@ -83,6 +121,8 @@ def tag_bus_channels(
     for i in range(b):
         if is_rotating_mhc:
             tag = "rotating_mhc_channel"
+        elif is_uniform_broadcast:
+            tag = "trivial_broadcast"
         elif diag[i] > med_diag + 0.04 and in_off[i] < med_in - 0.03 and out_off[i] <= med_out + 0.03:
             tag = "sealed_readonly_tape"
         elif out_off[i] >= med_out + 0.03:
@@ -100,10 +140,11 @@ def tag_bus_channels(
     return {
         "n_matrices": len(bus_matrices),
         "n_buses": b,
-        "dominant_symmetry": "rotating_cyclic_mhc" if is_rotating_mhc else ("symmetric_s_b" if mean_sym_def < 0.10 else "asymmetric_split_bus"),
+        "dominant_symmetry": "symmetric_s_b" if is_symmetric_s_b else ("rotating_cyclic_mhc" if is_rotating_mhc else ("symmetric_s_b" if mean_sym_def < 0.10 else "asymmetric_split_bus")),
         "symmetric_summary": {
             "mean_trivial_energy_frac": round(mean_sym_triv, 5),
             "mean_nontrivial_energy_frac": round(mean_sym_std, 5),
+            "mean_subspace_split_defect": round(mean_sym_split_def, 5),
             "mean_equivariance_defect": round(mean_sym_def, 5),
         },
         "cyclic_summary": {
@@ -118,6 +159,7 @@ def tag_bus_channels(
             {
                 "label": sym_rows[i]["label"],
                 "sym_triv": sym_rows[i]["trivial_energy_frac"],
+                "sym_split_defect": sym_rows[i]["subspace_split_defect"],
                 "sym_defect": sym_rows[i]["equivariance_defect"],
                 "cyc_rot": round(sum(v for k, v in cyc_rows[i]["irrep_energy_fracs"].items() if k.startswith("rho_rot")), 5),
                 "cyc_defect": cyc_rows[i]["equivariance_defect"],

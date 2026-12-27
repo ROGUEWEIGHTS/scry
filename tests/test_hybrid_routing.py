@@ -338,7 +338,11 @@ class HybridRoutingTests(unittest.TestCase):
             self.assertEqual(rep_cached["routing_summary"]["edge_counts"], {"Full->Lin": 2, "Lin->Full": 2, "Lin->Lin": 1, "Full->Full": 1, "total": 6})
             self.assertTrue(rep_cached["nodes"][1]["used_cached_hybrid_scan"])
             self.assertFalse(rep_fresh["nodes"][1]["used_cached_hybrid_scan"])
-            self.assertIsNotNone(rep_cached["nodes"][1]["readout_alignment"])
+            try:
+                import tokenizers as _tok_mod  # noqa: F401
+                self.assertIsNotNone(rep_cached["nodes"][1]["readout_alignment"])
+            except ImportError:
+                self.assertEqual(rep_cached["lm_head_alignment"]["status"], "skipped_missing_tokenizers")
             for ec, ef in zip(rep_cached["edges"], rep_fresh["edges"]):
                 self.assertEqual((ec["family"], ec["src_layer"], ec["dst_layer"]), (ef["family"], ef["src_layer"], ef["dst_layer"]))
                 for k, vc in ec.items():

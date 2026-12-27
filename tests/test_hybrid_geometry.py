@@ -1,4 +1,4 @@
-# Depends on: contextlib, hashlib, io, json, math, pathlib, struct, sys, tempfile, unittest, numpy, safetensors.numpy, tokenizers, hybrid_geometry.py, scan_hybrid.py, diagnostics.py, core.py.
+# Depends on: contextlib, hashlib, io, json, math, pathlib, struct, sys, tempfile, unittest, numpy, safetensors.numpy, tokenizers (optional), hybrid_geometry.py, scan_hybrid.py, diagnostics.py, core.py.
 # Provides: fast synthetic pure-CPU unit tests for Gated DeltaNet gauge invariance, decay/conv math, hybrid bus coupling, readout alignment, head prediction controls, and end-to-end CLI scans.
 """Fast pure-CPU synthetic unit tests for hybrid_geometry.py and scan_hybrid.py."""
 
@@ -14,12 +14,10 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 from safetensors.numpy import save_file
-from tokenizers import Tokenizer
-from tokenizers.models import WordLevel
-from tokenizers.pre_tokenizers import Split
 
 
 from scry.diagnostics import prepare_readers  # noqa: E402
@@ -55,8 +53,15 @@ def _write_bf16_safetensors(path: Path, arrays: dict[str, np.ndarray]) -> None:
             f.write(c)
 
 
-def _write_synthetic_tokenizer(path: Path) -> None:
+def _write_synthetic_tokenizer(path: Path) -> bool:
     """Create a tiny valid HuggingFace tokenizer.json covering letters and whitespace tokens."""
+    try:
+        from tokenizers import Tokenizer
+        from tokenizers.models import WordLevel
+        from tokenizers.pre_tokenizers import Split
+    except ImportError:
+        path.write_text("{}", encoding="utf-8")
+        return False
     vocab = {"<unk>": 0}
     tokens = [chr(c) for c in range(97, 123)] + [chr(c) for c in range(65, 91)] + ["\n", " ", "\n\n", "\t"]
     for t in tokens:
@@ -64,6 +69,7 @@ def _write_synthetic_tokenizer(path: Path) -> None:
     tok = Tokenizer(WordLevel(vocab=vocab, unk_token="<unk>"))
     tok.pre_tokenizer = Split(pattern="", behavior="isolated")
     tok.save(str(path))
+    return True
 
 
 def _make_hybrid_checkpoint(
@@ -300,19 +306,40 @@ class HybridGeometryTests(unittest.TestCase):
                 "--max-iter", "80", "--tol", "1e-5", "--subspace-k", "4",
                 "--freeze-predictions", str(pred_path), "--target-layers", "0", "1", "--top-k", "2",
             ]
-            with unittest.mock.patch.object(sys, "argv", argv), redirect_stdout(io.StringIO()):
+            with mock.patch.object(sys, "argv", argv), redirect_stdout(io.StringIO()):
                 scan_hybrid.main()
             rep4 = json.loads(out_json.read_text())
             self.assertEqual(rep4["schema_version"], "hybrid_geometry_scan.v1")
             self.assertEqual(rep4["config"]["layer_prefix"], "model.language_model.layers")
             self.assertTrue(rep4["config"]["has_indexer"])
-            self.assertEqual(rep4["lm_head_alignment"]["status"], "ok")
+            try:
+                import tokenizers as _tok_mod  # noqa: F401
+                has_tok = True
+            except ImportError:
+                has_tok = False
+            self.assertEqual(rep4["lm_head_alignment"]["status"], "ok" if has_tok else "skipped_missing_tokenizers")
             self.assertEqual(len(rep4["linear_layers"]), 2)
             self.assertEqual(len(rep4["full_layers"]), 1)
             self.assertIsNotNone(rep4["full_layers"][0]["indexer"])
             self.assertEqual(rep4["bus_coupling"]["tested_pairs"], 2)
             self.assertIn("indexer_enrichment", rep4["bus_coupling"]["edges"][0]["u_long"])
-            self.assertIn("readout_alignment", rep4["linear_layers"][0])
+            if has_tok:
+                self.assertIn("readout_alignment", rep4["linear_layers"][0])
+
+            # Verify missing tokenizers and Windows (resource=None) degrade cleanly without crashing
+            with mock.patch.dict(sys.modules, {"tokenizers": None}), mock.patch.object(scan_hybrid, "resource", None):
+                with redirect_stdout(io.StringIO()):
+                    rep_no_tok = scan_hybrid.run_hybrid_scan(
+                        q4_dir, subspace_k=4, pullback_k=4, seed=11, solver=ScalingOptions(max_iter=80, tol=1e-5),
+                    )
+            self.assertEqual(rep_no_tok["lm_head_alignment"]["status"], "skipped_missing_tokenizers")
+            self.assertIsNone(rep_no_tok["timing_and_memory"]["peak_rss_mb"])
+
+            # Verify --out colliding with --freeze-predictions fails fast
+            bad_argv = ["scan_hybrid.py", "--model-dir", str(q4_dir), "--out", str(pred_path), "--freeze-predictions", str(pred_path)]
+            with mock.patch.object(sys, "argv", bad_argv):
+                with self.assertRaises(ValueError):
+                    scan_hybrid.main()
 
             # Verify SHA-256 sidecar matches frozen predictions byte-for-byte.
             sha_path = Path(rep4["frozen_predictions"]["sha256_path"])

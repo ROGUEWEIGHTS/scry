@@ -49,6 +49,8 @@ class TestScryRepoHygiene(unittest.TestCase):
             *_SRC_SCRY.rglob("*.html"),
             *(p for p in _TESTS_DIR.rglob("*.py") if p.name != "test_hygiene.py"),
             _REPO_ROOT / "README.md",
+            _REPO_ROOT / "llms.txt",
+            _REPO_ROOT / "CHANGELOG.md",
             _REPO_ROOT / "pyproject.toml",
             _REPO_ROOT / "CITATION.cff",
             *(_REPO_ROOT / "docs").rglob("*.md"),
@@ -60,9 +62,10 @@ class TestScryRepoHygiene(unittest.TestCase):
             rel = fp.relative_to(_REPO_ROOT)
             for needle in bad_paths:
                 self.assertNotIn(needle, txt, f"Hardcoded path {needle!r} in {rel}")
-            m = bad_legacy.search(txt)
-            if m is not None:
-                self.fail(f"Legacy research token {m.group(0)!r} in {rel}")
+            if fp.name != "CHANGELOG.md":
+                m = bad_legacy.search(txt)
+                if m is not None:
+                    self.fail(f"Legacy research token {m.group(0)!r} in {rel}")
 
     def test_pure_cpu_core_has_no_gpu_imports(self) -> None:
         optional_mlx = {"inkling_trace.py", "loop_trace.py", "functional_compare.py"}
@@ -80,9 +83,11 @@ class TestScryRepoHygiene(unittest.TestCase):
         pyproj = (_REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
         cff = (_REPO_ROOT / "CITATION.cff").read_text(encoding="utf-8")
         readme = (_REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        changelog = (_REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
         self.assertIn(f'version = "{ver}"', pyproj)
         self.assertIn(f'version: "{ver}"', cff)
         self.assertIn(f"v{ver}", readme)
+        self.assertIn(f"[{ver}]", changelog)
 
     def test_every_test_file_defines_unittest_testcase(self) -> None:
         for py in sorted(_TESTS_DIR.glob("test_*.py")):

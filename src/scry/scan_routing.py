@@ -24,7 +24,7 @@ from .hybrid_routing import (  # noqa: E402
     score_edges_into_full_dst,
     score_edges_into_linear_dst,
 )
-from .scan_hybrid import TensorStore, _peak_rss_mb, build_lm_head_bases, parse_hybrid_config  # noqa: E402
+from .scan_hybrid import TensorStore, _fmt_rss, _peak_rss_mb, build_lm_head_bases, parse_hybrid_config  # noqa: E402
 from . import __version__
 from .core import ScalingOptions  # noqa: E402
 
@@ -275,9 +275,9 @@ def _pass2_readers(
 def _print_report_summary(report: dict) -> None:
     """Print top-10 directed edges per family and top linear layers by bridge/highway scores."""
     tm = report["timing_and_memory"]
-    print(f"\nRouting scan complete: {tm['total_wall_sec']:.2f}s, peak_rss={tm['peak_rss_mb']:.1f} MB", flush=True)
+    print(f"\nRouting scan complete: {tm['total_wall_sec']:.2f}s, peak_rss={_fmt_rss(tm['peak_rss_mb'])}", flush=True)
     for stage, info in tm["stages"].items():
-        print(f"  stage[{stage}]: {info['wall_sec']:.2f}s, peak_rss={info['peak_rss_mb']:.1f} MB", flush=True)
+        print(f"  stage[{stage}]: {info['wall_sec']:.2f}s, peak_rss={_fmt_rss(info['peak_rss_mb'])}", flush=True)
 
     summary = report["routing_summary"]
     for fam in ("Full->Lin", "Lin->Full", "Lin->Lin"):
@@ -322,21 +322,21 @@ def run_routing_scan(
 
     t0 = time.time()
     lm_bases, lm_meta = ({}, {"status": "skipped_by_flag"}) if skip_lm_head else build_lm_head_bases(model_dir, store, meta["lm_head_key"])
-    stages["init_and_lm_head"] = {"wall_sec": round(time.time() - t0, 3), "peak_rss_mb": round(_peak_rss_mb(), 2)}
+    stages["init_and_lm_head"] = {"wall_sec": round(time.time() - t0, 3), "peak_rss_mb": _peak_rss_mb()}
 
     t1 = time.time()
     nodes, writers = _pass1_writers(
         store, meta, cached_linear, lm_bases, top_k=top_k, subspace_k=subspace_k, seed=seed, solver=solver,
     )
-    stages["pass1_writers"] = {"wall_sec": round(time.time() - t1, 3), "peak_rss_mb": round(_peak_rss_mb(), 2)}
+    stages["pass1_writers"] = {"wall_sec": round(time.time() - t1, 3), "peak_rss_mb": _peak_rss_mb()}
     print(f"[Pass 1 writers] {len(nodes)} layers in {stages['pass1_writers']['wall_sec']:.2f}s "
-          f"(peak_rss={stages['pass1_writers']['peak_rss_mb']:.1f} MB)", flush=True)
+          f"(peak_rss={_fmt_rss(stages['pass1_writers']['peak_rss_mb'])})", flush=True)
 
     t2 = time.time()
     edges = _pass2_readers(store, meta, nodes, writers, eval_k=eval_k)
-    stages["pass2_readers"] = {"wall_sec": round(time.time() - t2, 3), "peak_rss_mb": round(_peak_rss_mb(), 2)}
+    stages["pass2_readers"] = {"wall_sec": round(time.time() - t2, 3), "peak_rss_mb": _peak_rss_mb()}
     print(f"[Pass 2 readers] {len(edges)} directed edges in {stages['pass2_readers']['wall_sec']:.2f}s "
-          f"(peak_rss={stages['pass2_readers']['peak_rss_mb']:.1f} MB)", flush=True)
+          f"(peak_rss={_fmt_rss(stages['pass2_readers']['peak_rss_mb'])})", flush=True)
 
     summary = compute_routing_summary(nodes, edges)
     report = {
@@ -351,7 +351,7 @@ def run_routing_scan(
         "routing_summary": summary,
         "timing_and_memory": {
             "total_wall_sec": round(time.time() - t_total, 3),
-            "peak_rss_mb": round(_peak_rss_mb(), 2),
+            "peak_rss_mb": _peak_rss_mb(),
             "stages": stages,
         },
     }
