@@ -1,75 +1,93 @@
 # scry
 
-**Zero-data 3D tensor-geometry weight scanner and circuit diagnostics for language models.** Inspect Hugging Face safetensors checkpoints on pure CPU before running a single forward pass.
+**Inspect any Hugging Face LLM checkpoint on your CPU in seconds — zero GPU, zero prompts, zero data.**
+
+`scry` reads a model's raw `.safetensors` weights using gauge-invariant 3D tensor geometry and spectral diagnostics to reveal hidden attention circuits, dead heads, KV-cache compression masks, looped-core halting stability, and multi-bus Split-RAM architectures before you run a single forward pass.
+
+> **Pointing an AI agent at this repo?** Have it read **[llms.txt](llms.txt)** for a token-efficient technical brief and copy-paste CLI recipes.
 
 [![Release](https://img.shields.io/badge/Release-v0.3.0-10b981.svg)](pyproject.toml)
 [![CI](https://github.com/rogueweights/scry/actions/workflows/ci.yml/badge.svg)](https://github.com/rogueweights/scry/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776ab.svg)](pyproject.toml)
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25643571.svg)](https://doi.org/10.5281/zenodo.25643571)
+[![Paper 1](https://img.shields.io/badge/Paper%201-10.5281%2Fzenodo.25643571-0ea5e9.svg)](https://doi.org/10.5281/zenodo.25643571)
+[![Paper 2](https://img.shields.io/badge/Paper%202-10.5281%2Fzenodo.25676413-f97316.svg)](https://doi.org/10.5281/zenodo.25676413)
 
 ---
 
-## Capabilities
+## Why `scry`? (At a Glance)
 
-- **3D Kempf–Ness & gauge-invariant OV/QK scans (`scry`):** Mode-2 rotation ratios (`O_M2`, `Q_M2`), compact `OV`/`QK` and `unit_OV` composites (`GL(d_h)` and `O(D)` invariant), static retention-cliff head teams, push–pull spectrum signs, and zero-data streaming KV masks.
-- **Cross-layer routing & subspace tracking (`scry-track`, `scry-routing`, `scry --circuit`):** Residual write-subspace pullbacks, bounded multi-hop candidate circuits (`scry.circuit.v1`), and two-pass streaming hybrid linear/full-attention routing graphs.
-- **Depth reuse, conjugacy & functional equivalence (`--reuse-only`, `--conjugacy`, `--functional`):** Lag-zero QK/OV depth similarity, basis-free $O(r)$ conjugacy alignment, and paired operator probes.
-- **Checkpoint diffs, LoRA diffs & activation conditioning (`--checkpoints`, `scry.lora_diff`, `scry.act_condition`):** Weight-space timelines (`scry.checkpoints.v1`) with offline HTML heatmaps, virtual-LoRA diffs, and prose-manifold conditioning (see [docs/CHECKPOINTS.md](docs/CHECKPOINTS.md)).
-- **Hybrid, looped & multi-bus checkpoints (`scry-hybrid`, `--loop`, `--bus-equivariance`):** Gated DeltaNet, sparse indexers, pure-CPU Resolvent Holomorphy & Canonical Loop Height audits on `LoomVResLoopPlus` (`Loom-Core-150M-v1` FP32 & `GeoQ4`), and multi-bus $C_4/S_4$ irrep auto-tagging (see [docs/LOOPS.md](docs/LOOPS.md)).
-- **Modern routing & custom layouts (`--fold-attn-norms`, auto-detected in `scry`):** Safetensors header layout auto-discovery, attention pre/post/QK norm folding, Value-Residual (`v_lambda` / `V0 → O_L`) copy/suppression scanning, head-wise attention gates (`g_proj`), and Block AttnRes query geometry.
+| What you want to know | What `scry` gives you — on CPU, with 0 prompts | Verified result |
+|---|---|---|
+| **Which attention heads & layers actually drive circuits?** | Gauge-invariant 3D `unit_OV`/`QK` composites (`GL(d_h) × O(D)` invariant to `10⁻¹³`), multi-hop `scry-track` circuits, and quiver path invariants | Blindly isolates retrieval, arithmetic, push–pull, and `0/112` dead-head checks |
+| **How far can I compress KV cache without breaking retrieval?** | Static retention-cliff head teams & zero-data streaming KV masks (`--policy unit_ov_qk`) | **4.56× smaller 128K KV cache at +30.6% speed** on Qwen4 (`K2/V4+Idx8`) |
+| **Is a looped / recurrent transformer contractive & where should it halt?** | Pure-CPU `--loop` resolvent holomorphy (`ρ < 1`), Euler log-det spectrum, and canonical loop height | Independently recovers exact **`halt_step = 4`** (`CV = 0.00011`) on a `144M` looped core |
+| **How does a multi-bus (`mHC` / hyper-connection) model split its residual streams?** | `--bus-equivariance` $\mathbb{Z}_B / S_B$ irrep decomposition & channel auto-tagging | Exposes `99.75%` $S_4$ equivariance & verbatim vs. semantic buses across Qwen4, GLM-5.3, and DeepSeek-V4.1 |
+| **What changed across training checkpoints or a LoRA fine-tune?** | Weight-space timeline diffs (`--checkpoints` + offline HTML heatmaps) and `scry.lora_diff` | Reveals circuit depth-ordering (`L_ret ≤ L_add`) and greedy early lock-in |
 
 ---
 
-## Install
+## How `scry` Compares to Standard Interpretability Tools
+
+| Approach | Needs GPU? | Needs Dataset / Prompts? | Invariant to Weight Rescaling? | Typical Runtime | Best Use |
+|---|:---:|:---:|:---:|---|---|
+| **Activation Patching** | Yes | Yes (crafted pairs) | N/A | Minutes–hours | Causal proof on specific tasks |
+| **Sparse Autoencoders (SAEs)** | Yes (heavy) | Yes (millions of tokens) | No | Hours–days | Feature dictionary discovery |
+| **Linear Probing** | Yes | Yes (labeled sets) | No | Minutes | Testing representation presence |
+| **`scry` (Static 3D Geometry)** | **No (CPU)** | **No (0 prompts)** | **Yes (`GL × O(D)`)** | **Seconds** | **Instant circuit triage, KV masks, loop/bus/checkpoint audits** |
+
+*Honest scope:* `scry` produces fast, gauge-invariant **structural candidates** directly from weights. Use it to map a model in seconds before spending GPU hours on causal interventions — not as a substitute for causal proof.
+
+---
+
+## 30-Second Quickstart
 
 ```bash
-# Pure-CPU scanner and unit tests (Linux / macOS / Windows)
+# Pure-CPU install (Linux / macOS / Windows) — numpy, scipy, safetensors only
 pip install -e .
+python -m unittest discover -s tests -v   # 159+ pure-CPU tests
 
-# Optional extras: tokenizer labeling ([hf]), Apple Silicon visit replay ([mlx]), or dev tools ([dev])
+# Optional extras: Hugging Face tokenizers ([hf]) or Apple Silicon replay ([mlx])
 pip install -e ".[hf]"
-pip install -e ".[mlx]"
 ```
 
----
-
-## CLI Entrypoints & Quickstart
-
-| Command | Purpose |
-|---|---|
-| `scry` | Core 3D weight scan, KV masks, `--compare --unit-composites`, `--fold-attn-norms`, `--circuit`, `--checkpoints`, `--loop`, `--reuse-only --conjugacy` |
-| `scry-track` | Static multi-hop residual subspace tracking from `--heads`, `--scan`, or `--basis` |
-| `scry-hybrid` | Zero-data 3D hybrid geometry scan (Gated DeltaNet + Full Attention) |
-| `scry-routing` | Two-pass streaming cross-layer routing graph across hybrid architectures |
-
 ```bash
-# Run the full pure-CPU unit & hygiene test suite
-python -m unittest discover -s tests -v
-
-# Check installed version
-scry --version
-
-# Static CPU scan of a local Hugging Face safetensors snapshot (gauge-invariant composites + norm folding)
+# 1. Scan any Hugging Face safetensors snapshot on CPU (gauge-invariant composites + KV mask)
 scry --model-dir /path/to/hf/snapshot \
   --budget 0.35 --policy unit_ov_qk --unit-composites --fold-attn-norms \
   --require-converged --out /tmp/model_scry.json
 
-# Track downstream residual reads/writes seeded from a saved scan
+# 2. Trace multi-hop residual read/write circuits seeded from a saved scan
 scry-track --model-dir /path/to/hf/snapshot \
   --layer 12 --scan /tmp/model_scry.json --out /tmp/trace.json
+
+# 3. Audit a looped checkpoint (holomorphy, canonical loop height, Value-Residual Split-RAM)
+scry --model-dir /path/to/looped/ckpt --loop --out /tmp/loop_audit.json
+
+# 4. Auto-tag multi-bus mHC / Hyper-Connection streams (Qwen4, GLM-5.3, DeepSeek-V4.1)
+scry --model-dir /path/to/mhc/snapshot --bus-equivariance --out /tmp/bus_audit.json
 ```
 
 ---
 
-## Operating Limits
+## CLI Entrypoints & Docs
 
-Default static scans inspect weights only and omit activations, dynamic gating, runtime normalization, positional attention patterns, and residual mixing. Raw `O_M2`/`Q_M2` scores are sensitive to function-preserving $GL(d_h)$ rescalings (use `--compare --unit-composites` for gauge-invariant composites), and static candidates are hypotheses that require matched causal interventions to validate.
+| Command | What it does |
+|---|---|
+| `scry` | Core 3D weight scan, KV masks, `--unit-composites`, `--fold-attn-norms`, `--circuit`, `--checkpoints`, `--loop`, `--bus-equivariance`, `--reuse-only --conjugacy` |
+| `scry-track` | Multi-hop residual subspace tracking from `--heads`, `--scan`, or `--basis` |
+| `scry-hybrid` | Zero-data 3D hybrid geometry scan (Gated DeltaNet + Full Attention) |
+| `scry-routing` | Two-pass streaming cross-layer routing graph across hybrid architectures |
+
+- **For AI Agents:** [llms.txt](llms.txt)
+- **Deep Guides:** [docs/CHECKPOINTS.md](docs/CHECKPOINTS.md) (checkpoint timelines & LoRA diffs) · [docs/LOOPS.md](docs/LOOPS.md) (looped & recurrent cores) · [CHANGELOG.md](CHANGELOG.md)
+- **Operating Limits:** Default scans inspect static weights only (omitting activations, dynamic gating, runtime norms, and positional attention). Raw `O_M2`/`Q_M2` are rescaling-sensitive; always pass `--unit-composites` for gauge-invariant scores and validate candidates causally.
 
 ---
 
 ## Ecosystem
 
-- **Companion Paper:** [Reading Circuits from Static Weights](https://github.com/rogueweights/reading-circuits-from-static-weights) · [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25643571.svg)](https://doi.org/10.5281/zenodo.25643571)
-- **Modular Runtime & Cartridges:** [rogueweights/loom](https://github.com/rogueweights/loom)
-- **Showcase & Weights:** [rogueweights.com](https://rogueweights.com) · [huggingface.co/RogueWeights](https://huggingface.co/RogueWeights) · [ROGUEWEIGHTS@tutamail.com](mailto:ROGUEWEIGHTS@tutamail.com)
+- **Modular Runtime & Knowledge Cartridges:** [github.com/rogueweights/loom](https://github.com/rogueweights/loom)
+- **Paper #1:** [Reading Circuits from Static Weights](https://doi.org/10.5281/zenodo.25643571)
+- **Paper #2:** [The Hidden Operating System Inside Large Language Models](https://doi.org/10.5281/zenodo.25676413)
+- **Weights & Showcase:** [huggingface.co/RogueWeights](https://huggingface.co/RogueWeights) · [rogueweights.com](https://rogueweights.com)
