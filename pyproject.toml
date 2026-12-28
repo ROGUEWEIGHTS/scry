@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scry"
-version = "0.3.0"
+version = "0.4.0"
 description = "Zero-data 3D tensor-geometry weight scanner and circuit diagnostics for language models."
 readme = "README.md"
-license = { text = "MIT" }
+license = { text = "Apache-2.0" }
 authors = [{ name = "RogueWeights", email = "ROGUEWEIGHTS@tutamail.com" }]
 requires-python = ">=3.11"
 keywords = [
@@ -22,7 +22,7 @@ classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Science/Research",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
+    "License :: OSI Approved :: Apache Software License",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",

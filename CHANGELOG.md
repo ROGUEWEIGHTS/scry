@@ -2,6 +2,14 @@
 
 All notable changes to `scry` are documented in this file.
 
+## [0.4.0] — 2026-12-28
+
+### Added
+- **`LoomVResLoopV12` (`Loom-Core-350M-v1.2`) Pure-CPU Loop Scanning (`scry --loop`):** Auto-infers `d_model`, `n_heads`, `n_kv_heads`, and `core_layers` directly from `.safetensors` headers (with or without config JSON), detects Cartan–Dieudonné KM-Householder gates (`gate.du_proj.weight`), and reports FP64 `cartan_householder` manifold diagnostics (`n_pairs`, `d_orth`, Frobenius norms, Shannon effective ranks `du_proj_erank`/`u1_proj_erank`) plus static `v0_split_ram` ratios (`sigmoid(v_lambda)` exit-to-core contrast).
+
+### Changed
+- **Standardized license to Apache-2.0** (matching `rogueweights/loom` and original RogueWeights model weights, with new [NOTICE](NOTICE) attribution file).
+
 ## [0.3.0] — 2026-12-27
 
 ### Added

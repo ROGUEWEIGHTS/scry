@@ -1,5 +1,5 @@
 # Depends on: json, numpy, pathlib, safetensors, scry.cohomological_spectral, scry.functional_math, scry.glm_layout, scry.inkling_math, scry.inkling_scan, scry.inkling_trace, scry.io_safetensors, scry.loop_math, scry.loop_trace.
-# Provides: Dispatch scry core scans and optional token replay for GLM Loop, Inkling Mini, and LoomVResLoopPlus GeoQ4 looped checkpoints (with resolvent holomorphy, Euler log-det, and canonical loop height).
+# Provides: Dispatch scry core scans and optional token replay for GLM Loop, Inkling Mini, and LoomVResLoopPlus / LoomVResLoopV12 (FP32 & GeoQ4) looped checkpoints (with resolvent holomorphy, Euler log-det, canonical loop height, Cartan-Dieudonne Householder manifold diagnostics, and V0 Split-RAM ratio).
 import json
 from pathlib import Path
 
@@ -66,8 +66,20 @@ def _unpack_affine_q4(packed: np.ndarray, scales: np.ndarray, biases: np.ndarray
     return q * np.repeat(scales.astype(np.float64), int(group_size), axis=1) + np.repeat(biases.astype(np.float64), int(group_size), axis=1)
 
 
+def _shannon_erank(mat: np.ndarray) -> float:
+    """Compute Shannon effective rank exp(-sum p log p) of a 2D matrix in FP64."""
+    sv = np.linalg.svd(np.asarray(mat, dtype=np.float64), compute_uv=False)
+    e = sv * sv
+    tot = float(np.sum(e))
+    if tot <= 1e-30:
+        return 0.0
+    p = e / tot
+    p = p[p > 1e-30]
+    return float(np.exp(-np.sum(p * np.log(p))))
+
+
 def _scan_loom_vresloop(path: Path) -> dict:
-    """Pure-CPU spectral/cohomological scan of a LoomVResLoopPlus GeoQ4 or full-FP32 checkpoint."""
+    """Pure-CPU spectral/cohomological scan of a LoomVResLoopPlus or LoomVResLoopV12 checkpoint."""
     from safetensors import safe_open
 
     if (path / "config_geoq4.json").is_file() and (path / "weights_geoq4.safetensors").is_file():
@@ -99,14 +111,9 @@ def _scan_loom_vresloop(path: Path) -> dict:
         bits, gs = 4, 64
         fmt = "loom_vres_loop_fp32"
 
-    n_core = int(cfg.get("core_layers", 3))
-    n_heads = int(cfg.get("n_heads", 16))
-    n_kv = int(cfg.get("n_kv_heads", 4))
-    d_model = int(cfg.get("d_model", 1024))
-    d_h = d_model // n_heads
-    repeat = n_heads // n_kv
-
     core_ops: list[np.ndarray] = []
+    cartan_info: dict | None = None
+    v0_info: dict | None = None
     with safe_open(str(st_path), framework="numpy") as sf:
         keys = set(sf.keys())
 
@@ -116,11 +123,62 @@ def _scan_loom_vresloop(path: Path) -> dict:
                 return _unpack_affine_q4(w, sf.get_tensor(f"{prefix}.scales"), sf.get_tensor(f"{prefix}.biases"), bits=bits, group_size=gs)
             return np.asarray(w, dtype=np.float64)
 
+        n_core_inferred = sum(1 for k in keys if k.startswith("core.") and k.endswith(".attn.o_proj.weight"))
+        n_core = int(cfg.get("core_layers") or n_core_inferred or 3)
+        o0_shape = sf.get_slice("core.0.attn.o_proj.weight").get_shape()
+        d_model = int(cfg.get("d_model") or o0_shape[0])
+        if "n_heads" in cfg:
+            n_heads = int(cfg["n_heads"])
+        elif "prelude.0.attn.q_norm.weight" in keys:
+            n_heads = d_model // int(sf.get_slice("prelude.0.attn.q_norm.weight").get_shape()[0])
+        else:
+            n_heads = 16
+        d_h = d_model // n_heads
+        if "n_kv_heads" in cfg:
+            n_kv = int(cfg["n_kv_heads"])
+        else:
+            n_kv = int(sf.get_slice("core.0.attn.v_proj.weight").get_shape()[0]) // d_h
+        repeat = n_heads // n_kv
+
         for li in range(n_core):
             wo = _get_mat(f"core.{li}.attn.o_proj")
             wv = _get_mat(f"core.{li}.attn.v_proj")
             v_exp = np.repeat(wv.reshape(n_kv, d_h, d_model), repeat, axis=0).reshape(d_model, d_model)
             core_ops.append((wo @ v_exp) / float(n_heads))
+
+        if "gate.du_proj.weight" in keys and "gate.u1_proj.weight" in keys:
+            w_du = _get_mat("gate.du_proj")
+            w_u1 = _get_mat("gate.u1_proj")
+            du_fro = float(np.linalg.norm(w_du, ord="fro"))
+            u1_fro = float(np.linalg.norm(w_u1, ord="fro"))
+            cartan_info = {
+                "n_pairs": max(1, int(w_du.shape[0]) // d_model),
+                "d_orth": int(w_du.shape[1]),
+                "du_proj_fro": round(du_fro, 6),
+                "du_proj_erank": round(_shannon_erank(w_du), 4),
+                "u1_proj_fro": round(u1_fro, 6),
+                "u1_proj_erank": round(_shannon_erank(w_u1), 4),
+                "du_to_u1_ratio": round(du_fro / max(u1_fro, 1e-12), 6),
+            }
+
+        core_vlam = [
+            float(1.0 / (1.0 + np.exp(-float(np.asarray(sf.get_tensor(f"core.{li}.attn.v_lambda")).reshape(-1)[0]))))
+            for li in range(n_core)
+            if f"core.{li}.attn.v_lambda" in keys
+        ]
+        exit_vlam = [
+            float(1.0 / (1.0 + np.exp(-float(np.asarray(sf.get_tensor(f"exit_layers.{ei}.attn.v_lambda")).reshape(-1)[0]))))
+            for ei in range(2)
+            if f"exit_layers.{ei}.attn.v_lambda" in keys
+        ]
+        if core_vlam and exit_vlam:
+            c_min = max(min(core_vlam), 1e-12)
+            e_max = max(exit_vlam)
+            v0_info = {
+                "core_sigmoid": [round(v, 6) for v in core_vlam],
+                "exit_sigmoid": [round(v, 6) for v in exit_vlam],
+                "split_ram_ratio": round(e_max / c_min, 3),
+            }
 
     loop_prod = np.eye(d_model, dtype=np.float64)
     for op in core_ops:
@@ -145,8 +203,9 @@ def _scan_loom_vresloop(path: Path) -> dict:
         traj.append(h.copy())
     height = canonical_loop_height(np.stack(traj, axis=0), halt_rel_tol=0.02)
 
-    return {
+    report = {
         "model": fmt,
+        "architecture": "LoomVResLoopV12" if cartan_info is not None else "LoomVResLoopPlus",
         "snapshot": path.resolve().name,
         "core_layers": n_core,
         "d_model": d_model,
@@ -158,6 +217,11 @@ def _scan_loom_vresloop(path: Path) -> dict:
         "raw_resolvent_holomorphy": raw_holo,
         "canonical_loop_height": height,
     }
+    if cartan_info is not None:
+        report["cartan_householder"] = cartan_info
+    if v0_info is not None:
+        report["v0_split_ram"] = v0_info
+    return report
 
 
 def _is_loom_vresloop_dir(path: Path) -> bool:

@@ -246,6 +246,35 @@ class TestCohomologicalSpectral(unittest.TestCase):
             self.assertAlmostEqual(rep_iso["canonical_loop_height"]["estimated_gamma"], 0.37 + 0.63 * 0.5, places=4)
             self.assertEqual(rep_iso["audit_scope"], "static_projected_linearized_recurrence")
 
+            # v1.2 Cartan-Dieudonne Householder + V0 Split-RAM auto-inference without config JSON
+            p_v12 = Path(td) / "v12_fp32"
+            p_v12.mkdir()
+            d12 = 32
+            save_file(
+                {
+                    "prelude.0.attn.q_norm.weight": np.ones(8, dtype=np.float32),
+                    "core.0.attn.o_proj.weight": (rng.standard_normal((d12, d12)) * 0.08).astype(np.float32),
+                    "core.0.attn.v_proj.weight": (rng.standard_normal((16, d12)) * 0.08).astype(np.float32),
+                    "core.0.attn.v_lambda": np.array(-4.0, dtype=np.float32),
+                    "core.1.attn.o_proj.weight": (rng.standard_normal((d12, d12)) * 0.08).astype(np.float32),
+                    "core.1.attn.v_proj.weight": (rng.standard_normal((16, d12)) * 0.08).astype(np.float32),
+                    "core.1.attn.v_lambda": np.array(-3.5, dtype=np.float32),
+                    "exit_layers.0.attn.v_lambda": np.array(-0.5, dtype=np.float32),
+                    "exit_layers.1.attn.v_lambda": np.array(0.0, dtype=np.float32),
+                    "gate.du_proj.weight": (rng.standard_normal((d12, 16)) * 0.1).astype(np.float32),
+                    "gate.u1_proj.weight": (rng.standard_normal((d12, 16)) * 0.2).astype(np.float32),
+                },
+                str(p_v12 / "weights_LoomVResLoopV12_s11.safetensors"),
+            )
+            rep_v12 = loop_scan_run(p_v12, None)
+            self.assertEqual(rep_v12["architecture"], "LoomVResLoopV12")
+            self.assertEqual(rep_v12["core_layers"], 2)
+            self.assertEqual(rep_v12["d_model"], d12)
+            self.assertEqual(rep_v12["cartan_householder"]["n_pairs"], 1)
+            self.assertGreater(rep_v12["cartan_householder"]["du_proj_erank"], 1.0)
+            self.assertGreater(rep_v12["v0_split_ram"]["split_ram_ratio"], 10.0)
+            json.dumps(rep_v12, allow_nan=False)
+
 
 if __name__ == "__main__":
     unittest.main()

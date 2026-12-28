@@ -2,7 +2,7 @@
 
 > Canonical repo: https://github.com/rogueweights/scry
 > Companion runtime: https://github.com/rogueweights/loom
-> License: MIT · Runtime: Pure CPU (`numpy`, `scipy`, `safetensors`), Python 3.11+
+> License: Apache-2.0 · Runtime: Pure CPU (`numpy`, `scipy`, `safetensors`), Python 3.11+
 
 ## TL;DR
 

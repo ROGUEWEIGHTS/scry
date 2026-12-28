@@ -6,9 +6,9 @@
 
 > **Pointing an AI agent at this repo?** Have it read **[llms.txt](llms.txt)** for a token-efficient technical brief and copy-paste CLI recipes.
 
-[![Release](https://img.shields.io/badge/Release-v0.3.0-10b981.svg)](pyproject.toml)
+[![Release](https://img.shields.io/badge/Release-v0.4.0-10b981.svg)](pyproject.toml)
 [![CI](https://github.com/rogueweights/scry/actions/workflows/ci.yml/badge.svg)](https://github.com/rogueweights/scry/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776ab.svg)](pyproject.toml)
 [![Paper 1](https://img.shields.io/badge/Paper%201-10.5281%2Fzenodo.25643571-0ea5e9.svg)](https://doi.org/10.5281/zenodo.25643571)
 [![Paper 2](https://img.shields.io/badge/Paper%202-10.5281%2Fzenodo.25676413-f97316.svg)](https://doi.org/10.5281/zenodo.25676413)
@@ -21,7 +21,7 @@
 |---|---|---|
 | **Which attention heads & layers actually drive circuits?** | Gauge-invariant 3D `unit_OV`/`QK` composites (`GL(d_h) × O(D)` invariant to `10⁻¹³`), multi-hop `scry-track` circuits, and quiver path invariants | Blindly isolates retrieval, arithmetic, and push–pull circuit candidates from static weights |
 | **How far can I compress KV cache without breaking retrieval?** | Static retention-cliff head teams & zero-data streaming KV masks (`--policy unit_ov_qk`) | **4.56× smaller 128K KV cache at +30.6% speed** on Qwen4 (`K2/V4+Idx8`) |
-| **Is a looped / recurrent core operator contractive?** | Pure-CPU `--loop` linearized core-operator resolvent holomorphy (`ρ < 1`), Euler log-det spectrum, and canonical loop height on damped trajectories | Audits FP32 & `GeoQ4` `LoomVResLoopPlus`, `GLM5.4`, and `Inkling` cores statically on CPU |
+| **Is a looped / recurrent core operator contractive?** | Pure-CPU `--loop` linearized core-operator resolvent holomorphy (`ρ < 1`), Euler log-det spectrum, canonical loop height, Cartan–Dieudonné Householder manifold erank, and `V0` Split-RAM ratio | Audits FP32 & `GeoQ4` `LoomVResLoopV12` (`350M-v1.2`), `LoomVResLoopPlus` (`150M-v1`), `GLM5.4`, and `Inkling` cores statically on CPU |
 | **How does a multi-bus (`mHC` / hyper-connection) model mix its residual streams?** | `--bus-equivariance` $\mathbb{Z}_B / S_B$ irrep decomposition, Schur & subspace-split defect reporting, and channel-role heuristics | Separates $\mathbb{Z}_4$-equivariant rotating `mHC` from Schur $S_B$-symmetric and asymmetric split-bus architectures across Qwen4, GLM-5.3, and DeepSeek-V4.1 |
 | **What changed across training checkpoints or a LoRA fine-tune?** | Weight-space timeline diffs (`--checkpoints` + offline HTML heatmaps) and `scry.lora_diff` | Reveals circuit depth-ordering (`L_ret ≤ L_add`) and greedy early lock-in |
 
@@ -83,6 +83,7 @@ scry --model-dir /path/to/mhc/snapshot --bus-equivariance --out /tmp/bus_audit.j
 - **For AI Agents:** [llms.txt](llms.txt)
 - **Deep Guides:** [docs/CHECKPOINTS.md](docs/CHECKPOINTS.md) (checkpoint timelines & LoRA diffs) · [docs/LOOPS.md](docs/LOOPS.md) (looped & recurrent cores) · [CHANGELOG.md](CHANGELOG.md)
 - **Operating Limits:** Default scans inspect static weights only (omitting activations, dynamic gating, runtime norms, and positional attention). Raw `O_M2`/`Q_M2` are rescaling-sensitive; always pass `--unit-composites` for gauge-invariant scores and validate candidates causally.
+- **License:** Apache-2.0 ([LICENSE](LICENSE) · [NOTICE](NOTICE))
 
 ---
 
