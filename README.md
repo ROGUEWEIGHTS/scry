@@ -7,6 +7,7 @@
 > **Pointing an AI agent at this repo?** Have it read **[llms.txt](llms.txt)** for a token-efficient technical brief and copy-paste CLI recipes.
 
 [![Release](https://img.shields.io/badge/Release-v0.6.0-10b981.svg)](pyproject.toml)
+[![Live Demo](https://img.shields.io/badge/HF%20Space-Live%202--vCPU%20Demo-f59e0b.svg)](https://huggingface.co/spaces/RogueWeights/scry-audit)
 [![Showcase](https://img.shields.io/badge/Web-rogueweights.com%2Fscry-f97316.svg)](https://rogueweights.com/scry/)
 [![CI](https://github.com/rogueweights/scry/actions/workflows/ci.yml/badge.svg)](https://github.com/rogueweights/scry/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
@@ -18,7 +19,7 @@
 
 ## Try It in 30 Seconds (Pure CPU, 0 GB Full Download)
 
-> **Interactive showcase:** Browse live decoded outputs, 8-modality charts, and terminal readouts at **[rogueweights.com/scry](https://rogueweights.com/scry/)** (or launch the included Gradio UI locally via `python space/app.py`).
+> **No install needed:** Try all 6 zero-download `scry-audit` tools directly in your browser on our **[Live 2-vCPU Hugging Face Space](https://huggingface.co/spaces/RogueWeights/scry-audit)** or browse interactive findings at **[rogueweights.com/scry](https://rogueweights.com/scry/)**.
 
 ```bash
 # Pure-CPU install (Linux / macOS / Windows) — numpy, scipy, safetensors only
