@@ -92,6 +92,20 @@ class TestTrainingMri(unittest.TestCase):
             out = TM._load_tensors_cpu(p)
             np.testing.assert_allclose(out["w"], vals, rtol=1e-3, atol=1e-3)
 
+    def test_latest_log_metrics_parses_stage_a_and_ginv_noether(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "p1").mkdir()
+            (root / "p1" / "train.log").write_text(
+                "[LoomVResLoopV14SO2 s11] step   500/2300 tok=  65.5M loss=3.6100 val_ppl=37.20 gnorm=0.45 Ginv=1.234 noeth=0.0012 (152.3s)\n",
+                encoding="utf-8",
+            )
+            m = TM._latest_log_metrics(root / "master.log", "p1")
+            self.assertEqual(m["step"], 500)
+            self.assertAlmostEqual(m["val_ppl"], 37.20, places=2)
+            self.assertAlmostEqual(m["swiglu_g_inv"], 1.234, places=3)
+            self.assertAlmostEqual(m["swiglu_noether_rel"], 0.0012, places=4)
+
 
 if __name__ == "__main__":
     unittest.main()

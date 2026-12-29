@@ -283,20 +283,33 @@ def scan_checkpoint_scry(
 
 
 def _latest_log_metrics(log_path: Path, phase: str) -> dict[str, Any]:
-    if not log_path.exists():
+    candidates = [log_path]
+    if log_path.name == "master.log":
+        candidates.extend([log_path.parent / "train.log", log_path.parent / phase / "train.log"])
+    target = next((p for p in candidates if p.exists()), None)
+    if target is None:
         return {}
-    lines = log_path.read_text(errors="ignore").splitlines()
+    lines = target.read_text(errors="ignore").splitlines()
     tag, start_idx = ("PHASE 2" if phase == "p2" else "PHASE 1"), 0
     for i, ln in enumerate(lines):
         if tag in ln:
             start_idx = i
-    pat = re.compile(r"step\s+(\d+)/(\d+)\s+tok=\s*([\d.]+)M\s+loss=([\d.]+)\s+val_ppl=([\d.]+)\s+gnorm=([\d.]+)\s+\(([\d.]+)s\)")
-    save_every, last = (500 if phase == "p2" else 1000), {}
+    pat = re.compile(
+        r"step\s+(\d+)/(\d+)\s+tok=\s*([\d.]+)M\s+loss=([\d.]+)\s+val_ppl=([\d.]+)\s+gnorm=([\d.]+)"
+        r"(?:\s+Ginv=([\d.]+)\s+noeth=([\d.]+))?\s+\(([\d.]+)s\)"
+    )
+    last: dict[str, Any] = {}
     for ln in lines[start_idx:]:
         m = pat.search(ln)
-        if m and (int(m.group(1)) % save_every == 0 or int(m.group(1)) == int(m.group(2))):
-            last = {"step": int(m.group(1)), "total_steps": int(m.group(2)), "tokens_m": float(m.group(3)),
-                    "train_loss": float(m.group(4)), "val_ppl": float(m.group(5)), "gnorm": float(m.group(6)), "elapsed_s": float(m.group(7))}
+        if m:
+            last = {
+                "step": int(m.group(1)), "total_steps": int(m.group(2)), "tokens_m": float(m.group(3)),
+                "train_loss": float(m.group(4)), "val_ppl": float(m.group(5)), "gnorm": float(m.group(6)),
+                "elapsed_s": float(m.group(9)),
+            }
+            if m.group(7) is not None and m.group(8) is not None:
+                last["swiglu_g_inv"] = float(m.group(7))
+                last["swiglu_noether_rel"] = float(m.group(8))
     return last
 
 
