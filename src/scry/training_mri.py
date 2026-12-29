@@ -97,8 +97,13 @@ def _gini(vals: np.ndarray) -> float:
     return float((2.0 * np.sum(idx * v)) / (v.size * np.sum(v)) - (v.size + 1.0) / v.size)
 
 
+def _k_proj_w(raw: dict[str, np.ndarray], prefix: str) -> np.ndarray:
+    k_std = f"{prefix}.attn.k_proj.weight"
+    return raw[k_std] if k_std in raw else raw[f"{prefix}.attn.k_proj.base.weight"]
+
+
 def _block_ov_qk(raw: dict[str, np.ndarray], prefix: str, n_heads: int, n_kv: int, head_dim: int, crossed: bool):
-    wq, wk = raw[f"{prefix}.attn.q_proj.weight"], raw[f"{prefix}.attn.k_proj.weight"]
+    wq, wk = raw[f"{prefix}.attn.q_proj.weight"], _k_proj_w(raw, prefix)
     wv, wo = raw[f"{prefix}.attn.v_proj.weight"], raw[f"{prefix}.attn.o_proj.weight"]
     rep = n_heads // n_kv
     ovs, qs, ks = [], [], []
@@ -169,7 +174,7 @@ def scan_checkpoint_scry(
         if u_mlp is not None:
             cur_bases[f"{pref}.mlp.down_proj"] = u_mlp
         q_sum, _ = _svd_summary(raw[f"{pref}.attn.q_proj.weight"], top_k=8)
-        k_sum, _ = _svd_summary(raw[f"{pref}.attn.k_proj.weight"], top_k=8)
+        k_sum, _ = _svd_summary(_k_proj_w(raw, pref), top_k=8)
         v_sum, _ = _svd_summary(raw[f"{pref}.attn.v_proj.weight"], top_k=8)
         blocks_out[pref] = {
             "ov_fro_min": min(fros), "ov_fro_mean": round(float(np.mean(fros)), 3), "ov_fro_max": max(fros),
@@ -223,6 +228,14 @@ def scan_checkpoint_scry(
     if "gate.gate_proj.bias" in raw:
         zb, rb = raw["gate.gate_proj.bias"][:d_model], raw["gate.gate_proj.bias"][d_model:]
         hh_out["gate_bias"] = {"z_mean": round(float(np.mean(zb)), 4), "z_std": round(float(np.std(zb)), 4), "r_mean": round(float(np.mean(rb)), 4), "r_std": round(float(np.std(rb)), 4)}
+    elif "gate.w_chan" in raw:
+        wc = raw["gate.w_chan"].astype(np.float64)
+        hh_out["w_chan_so2"] = {"min": round(float(wc.min()), 4), "mean": round(float(wc.mean()), 4), "max": round(float(wc.max()), 4), "std": round(float(wc.std()), 4)}
+    if "loop_attn_res.loop_attn_res_alpha" in raw:
+        hh_out["loop_attn_res"] = {
+            "alpha": round(float(raw["loop_attn_res.loop_attn_res_alpha"].item()), 5),
+            "q_norm": round(float(np.linalg.norm(raw["loop_attn_res.loop_attn_res_q"].astype(np.float64))), 4),
+        }
     if "prelude_mix" in raw:
         hh_out["prelude_mix"] = round(float(raw["prelude_mix"].item()), 5)
 
