@@ -1,12 +1,12 @@
 # scry
 
-**Inspect supported Hugging Face `.safetensors` LLM checkpoints on your CPU in seconds — zero GPU, zero prompts, zero data.**
+**Universal zero-data 3D tensor-geometry mechanistic interpretability scanner for `.safetensors` neural networks — LLMs, VLMs, diffusion transformers, and protein/DNA models on your CPU in seconds.**
 
-`scry` reads a model's raw floating-point `.safetensors` weights using gauge-invariant 3D tensor geometry and spectral diagnostics to surface attention-circuit candidates, dead-head anomalies, KV-cache compression masks, looped-core linearized contraction diagnostics, and multi-bus mixing symmetries before you run a single forward pass.
+`scry` reads raw floating-point `.safetensors` weights (locally or via zero-download HTTP-206 range requests) using gauge-invariant 3D tensor geometry and spectral diagnostics to expose internal circuits, attention symmetry, multimodal vision buses, MTP heads, post-training forensics, LoRA interference, looped-core dynamics, and multi-bus symmetries — zero GPU, zero prompts, zero data.
 
 > **Pointing an AI agent at this repo?** Have it read **[llms.txt](llms.txt)** for a token-efficient technical brief and copy-paste CLI recipes.
 
-[![Release](https://img.shields.io/badge/Release-v0.4.0-10b981.svg)](pyproject.toml)
+[![Release](https://img.shields.io/badge/Release-v0.5.0-10b981.svg)](pyproject.toml)
 [![CI](https://github.com/rogueweights/scry/actions/workflows/ci.yml/badge.svg)](https://github.com/rogueweights/scry/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776ab.svg)](pyproject.toml)
@@ -23,7 +23,8 @@
 | **How far can I compress KV cache without breaking retrieval?** | Static retention-cliff head teams & zero-data streaming KV masks (`--policy unit_ov_qk`) | **4.56× smaller 128K KV cache at +30.6% speed** on Qwen4 (`K2/V4+Idx8`) |
 | **Is a looped / recurrent core operator contractive?** | Pure-CPU `--loop` linearized core-operator resolvent holomorphy (`ρ < 1`), Euler log-det spectrum, canonical loop height, Cartan–Dieudonné Householder manifold erank, and `V0` Split-RAM ratio | Audits FP32 & `GeoQ4` `LoomVResLoopV12` (`350M-v1.2`), `LoomVResLoopPlus` (`150M-v1`), `GLM5.4`, and `Inkling` cores statically on CPU |
 | **How does a multi-bus (`mHC` / hyper-connection) model mix its residual streams?** | `--bus-equivariance` $\mathbb{Z}_B / S_B$ irrep decomposition, Schur & subspace-split defect reporting, and channel-role heuristics | Separates $\mathbb{Z}_4$-equivariant rotating `mHC` from Schur $S_B$-symmetric and asymmetric split-bus architectures across Qwen4, GLM-5.3, and DeepSeek-V4.1 |
-| **What changed across training checkpoints or a LoRA fine-tune?** | Weight-space timeline diffs (`--checkpoints` + offline HTML heatmaps) and `scry.lora_diff` | Reveals circuit depth-ordering (`L_ret ≤ L_add`) and greedy early lock-in |
+| **What changed across training checkpoints or a LoRA fine-tune?** | Weight-space timeline diffs (`--checkpoints`, `scry-watch`), HTTP-206 forensics (`scry-audit`), and exact $O(r^2 d)$ LoRA Regulator & conflict-free merges (`scry-lora`) | Separates SFT, GRPO/RLVR, merged LoRA, and rank-1 abliteration; proves base lineage modulo $O(D)\times GL(d_h)\times P$ |
+| **Does `scry` work beyond LLMs (VLMs, DiT, Protein/DNA)?** | Zero-image multimodal bus tracing (`scry.vision_bus`), MTP head geometry (`scry.mtp_mri`), and $Q^T K$ symmetry / `OV` trace (`scry.dit_bio_mri`) | Maps VLM visual cortices & MoE visual experts with 0 images; blindly identifies 3D protein-folding contact heads (`AUROC 0.854`) from static weights |
 
 ---
 
@@ -46,7 +47,7 @@
 # Pure-CPU install (Linux / macOS / Windows) — numpy, scipy, safetensors only
 git clone https://github.com/rogueweights/scry.git && cd scry
 pip install -e .
-python -m unittest discover -s tests -v   # pure-CPU suite (159 CPU tests + 1 optional MLX parity test)
+python -m unittest discover -s tests -v   # pure-CPU suite (178 CPU tests + 1 optional MLX parity test)
 
 # Optional extras: Hugging Face tokenizers ([hf], needed for lm_head token readout in scry-hybrid/scry-routing) or Apple Silicon replay ([mlx])
 pip install -e ".[hf]"
@@ -79,6 +80,9 @@ scry --model-dir /path/to/mhc/snapshot --bus-equivariance --out /tmp/bus_audit.j
 | `scry-track` | Multi-hop residual subspace tracking from `--heads`, `--scan`, or `--basis` |
 | `scry-hybrid` | Zero-data 3D hybrid geometry scan (Gated DeltaNet + Full Attention) |
 | `scry-routing` | Two-pass streaming cross-layer routing graph across hybrid architectures |
+| `scry-audit` | Zero-download HTTP-206 post-training anatomy (`diff`) and gauge-invariant model lineage (`lineage`) |
+| `scry-lora` | Exact $O(r^2 d)$ LoRA interference Regulator, commutator, and conflict-free merge (`gram_schmidt` / `subspace_prune`) |
+| `scry-watch` | Pure-CPU longitudinal training-time geometry MRI (`--once` / `--watch-run`, zero GPU) |
 
 - **For AI Agents:** [llms.txt](llms.txt)
 - **Deep Guides:** [docs/CHECKPOINTS.md](docs/CHECKPOINTS.md) (checkpoint timelines & LoRA diffs) · [docs/LOOPS.md](docs/LOOPS.md) (looped & recurrent cores) · [CHANGELOG.md](CHANGELOG.md)

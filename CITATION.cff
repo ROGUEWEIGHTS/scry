@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-title: "scry: Zero-Data 3D Tensor-Geometry Weight Scanner for Language Models"
+title: "scry: Universal Zero-Data 3D Tensor-Geometry Interpretability Scanner for Neural Networks"
 message: "If you use scry in your research, please cite this repository and the companion preprint."
 type: software
 authors:
@@ -8,7 +8,7 @@ authors:
 repository-code: "https://github.com/rogueweights/scry"
 url: "https://rogueweights.com"
 license: Apache-2.0
-version: "0.4.0"
+version: "0.5.0"
 date-released: "2026-12-28"
 keywords:
   - mechanistic-interpretability

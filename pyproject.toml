@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scry"
-version = "0.4.0"
-description = "Zero-data 3D tensor-geometry weight scanner and circuit diagnostics for language models."
+version = "0.5.0"
+description = "Universal zero-data 3D tensor-geometry mechanistic interpretability scanner for neural networks (LLMs, VLMs, diffusion transformers, protein/DNA models)."
 readme = "README.md"
 license = { text = "Apache-2.0" }
 authors = [{ name = "RogueWeights", email = "ROGUEWEIGHTS@tutamail.com" }]
@@ -14,9 +14,12 @@ keywords = [
     "mechanistic-interpretability",
     "tensor-geometry",
     "weight-analysis",
+    "model-forensics",
+    "lora",
     "kv-cache",
-    "quantization",
     "llm",
+    "vlm",
+    "diffusion-transformers",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -51,6 +54,9 @@ scry = "scry.cli:main"
 scry-track = "scry.track_subspace:main"
 scry-hybrid = "scry.scan_hybrid:main"
 scry-routing = "scry.scan_routing:main"
+scry-audit = "scry.forensics_cli:main"
+scry-lora = "scry.lora_audit:main"
+scry-watch = "scry.training_mri:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

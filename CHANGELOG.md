@@ -2,6 +2,16 @@
 
 All notable changes to `scry` are documented in this file.
 
+## [0.5.0] — 2026-12-28
+
+### Added
+- **Zero-Download HTTP-206 Forensics & Gauge-Invariant Lineage (`remote_fetch.py`, `forensics_math.py`, `forensics_cli.py`, `scry-audit`):** Streams individual `.safetensors` tensors over HTTP range requests on CPU to classify post-training regimes (SFT, GRPO/RLVR, merged LoRA, rank-1 abliteration, quant noise, verbatim copy) via Marchenko–Pastur spectral anatomy and verify base-model lineage modulo simultaneous $O(D)$ rotations, $GL(d_h)$ head gauges, neuron permutations $P$, and SwiGLU monomial scalings.
+- **Exact $O(r^2 d)$ LoRA Merge Auditor (`lora_audit.py`, `scry-lora`):** Computes exact Frobenius inner products, $m$-way LoRA Regulator $\det(G)^{1/m}$, left/right principal angles, exact commutator norm $\|[dW_1, dW_2]\|_F$, and conflict-free low-rank merges (`gram_schmidt` and `subspace_prune`) directly on local PEFT and MLX `.safetensors` adapters without materializing dense $d \times d$ deltas.
+- **Multi-Token Prediction (MTP) Head Geometry (`mtp_mri.py`):** Pure-FP64 dual-bus `fc` separation, gated-Q copy/anti-copy `OV` trace, cross-model MTP transplant drift, 24-element Sinkhorn `mHC`, and $S_4$ equivariance diagnostics.
+- **Zero-Image Multimodal Vision→LLM Bus Tracing (`vision_bus.py`):** Pure-FP64 projector vs. text-embedding subspace alignment, per-head visual reader bus mapping, MoE visual router discovery, and multi-layer DeepStack orthogonality.
+- **Cross-Modality DiT & Biology Attention Geometry (`dit_bio_mri.py`):** Pure-FP64 `qk_symmetry_fraction` ($Q^T K$ symmetric energy fraction), compact-QR `OV` copy/anti-copy trace, DiT `attn2→attn1` text-to-self-attention coupling, depth reuse, and per-head external alignment AUROC/Spearman auditing for Diffusion Transformers and Protein/DNA foundation models.
+- **Pure-CPU Longitudinal Training MRI Watcher (`training_mri.py`, `scry-watch`):** Zero-GPU `.safetensors` watcher (including native pure-NumPy BF16 decoding) recording per-checkpoint 3D head spectra, `V0` Split-RAM ratios, cross-loop `Q@OV` vs. `K@OV`, Householder SVD & subspace angles, NoPE spherical induction kinematics, embedding sphere isotropy, and sequential Grassmannian drift.
+
 ## [0.4.0] — 2026-12-28
 
 ### Added
