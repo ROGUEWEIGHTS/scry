@@ -73,7 +73,8 @@ def analyze_mha_symmetry_and_trace(
             v = float(np.sum((o_head_mats[a].T @ o_head_mats[b]) ** 2))
             g_o[a, b] = g_o[b, a] = v
     off = g_o[~np.eye(n_heads, dtype=bool)]
-    o_lock = float(np.mean(off) / max(head_dim / max(d, 1), 1e-9)) if off.size else 0.0
+    # E[||O_a^T O_b||_F^2] = 1/d for independent Frobenius-normalized isotropic head matrices
+    o_lock = float(np.mean(off) * max(d, 1)) if off.size else 0.0
     trs = [r["ov_tr_norm"] for r in head_rows]
     syms = [r["qk_sym_frac"] for r in head_rows]
     summary = {

@@ -1,4 +1,4 @@
-# Depends on: __future__, argparse, json, math, pathlib, re, typing, numpy, optional safetensors.numpy.
+# Depends on: __future__, argparse, json, math, pathlib, re, sys, typing, numpy, scry.{io_safetensors,remote_fetch}.
 # Provides: Pure-FP64 zero-data O(r^2 d) LoRA merge auditor (`lora_inner_product`, `lora_principal_angles`, `lora_regulator_matrix`, `lora_commutator_norm`, `lora_conflict_free_merge`, `load_lora_adapter`, `audit_adapter_paths`, CLI).
 """Zero-data O(r^2 d) LoRA interference, Regulator, commutator, and conflict-free merge auditor."""
 
@@ -9,9 +9,13 @@ import json
 import math
 from pathlib import Path
 import re
+import sys
 from typing import Any, Sequence
 
 import numpy as np
+
+from .io_safetensors import _read_header
+from .remote_fetch import decode_tensor_bytes
 
 
 def _unpack_lora(item: Any) -> tuple[np.ndarray, np.ndarray, float]:
@@ -227,10 +231,22 @@ def _canonical_ab_layout(a_raw: np.ndarray, b_raw: np.ndarray) -> tuple[np.ndarr
     raise ValueError(f"Incompatible LoRA factor shapes A{a.shape}, B{b.shape}")
 
 
-def load_lora_adapter(path: str | Path) -> tuple[dict[str, tuple[np.ndarray, np.ndarray, float]], dict[str, Any]]:
-    """Load local PEFT or MLX .safetensors LoRA adapter directory/file into canonical (A, B, scale) map."""
-    from safetensors.numpy import load_file
+def _load_safetensors_f32(path: Path) -> dict[str, np.ndarray]:
+    """Read BF16, F16, or F32 safetensors file strictly on CPU without torch/mlx."""
+    hdr, data_start = _read_header(path)
+    out: dict[str, np.ndarray] = {}
+    with path.open("rb") as fh:
+        for k, meta in hdr.items():
+            if k == "__metadata__":
+                continue
+            s0, s1 = int(meta["data_offsets"][0]), int(meta["data_offsets"][1])
+            fh.seek(data_start + s0)
+            out[k] = decode_tensor_bytes(fh.read(s1 - s0), str(meta["dtype"]), tuple(int(x) for x in meta["shape"]))
+    return out
 
+
+def load_lora_adapter(path: str | Path) -> tuple[dict[str, tuple[np.ndarray, np.ndarray, float]], dict[str, Any]]:
+    """Load local PEFT or MLX .safetensors (BF16/F16/F32) LoRA adapter into canonical (A, B, scale) map."""
     p = Path(path)
     cfg_path = (p / "adapter_config.json") if p.is_dir() else (p.parent / "adapter_config.json")
     scale, cfg = 1.0, {}
@@ -249,7 +265,7 @@ def load_lora_adapter(path: str | Path) -> tuple[dict[str, tuple[np.ndarray, np.
     raw_pairs: dict[str, dict[str, np.ndarray]] = {}
     fmt = "unknown"
     for sf in st_files:
-        for k, arr in load_file(str(sf)).items():
+        for k, arr in _load_safetensors_f32(sf).items():
             parsed = _canonical_module_name(k)
             if parsed is not None:
                 fmt = "peft" if (".lora_A" in k or ".lora_B" in k) else "mlx"
@@ -310,12 +326,19 @@ def audit_adapter_paths(paths: Sequence[str | Path], mode: str = "gram_schmidt")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    from . import __version__
+
     ap = argparse.ArgumentParser(description="Zero-data O(r^2 d) LoRA merge auditor for local .safetensors adapters.")
+    ap.add_argument("--version", action="version", version=f"scry-lora {__version__}")
     ap.add_argument("adapters", nargs="+", help="Paths to 2+ local LoRA adapter directories or .safetensors files")
     ap.add_argument("--mode", choices=("gram_schmidt", "subspace_prune"), default="gram_schmidt")
     ap.add_argument("--json-out", type=Path, default=None)
     args = ap.parse_args(argv)
-    rep = audit_adapter_paths(args.adapters, mode=args.mode)
+    try:
+        rep = audit_adapter_paths(args.adapters, mode=args.mode)
+    except (ValueError, FileNotFoundError) as exc:
+        print(f"scry-lora error: {exc}", file=sys.stderr)
+        return 1
     if args.json_out is not None:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
         args.json_out.write_text(json.dumps(rep, indent=2) + "\n")

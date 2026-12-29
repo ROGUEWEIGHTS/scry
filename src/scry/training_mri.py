@@ -18,30 +18,27 @@ from safetensors import safe_open
 
 
 def _load_tensors_cpu(ckpt_path: Path) -> dict[str, np.ndarray]:
-    """Load safetensors strictly on CPU as FP32 numpy arrays (handles BF16 without torch/mlx!)."""
+    """Load safetensors strictly on CPU as FP32 numpy arrays (single-open BF16/F16/F32 decoding without torch/mlx)."""
     out: dict[str, np.ndarray] = {}
+    bf16_keys: list[str] = []
     with safe_open(str(ckpt_path), framework="numpy") as f:
         for k in f.keys():
-            sl = f.get_slice(k)
-            dt = sl.get_dtype()
-            if dt == "BF16":
-                # Pure-CPU safetensors slice -> raw uint16 view via safetensors.numpy or header byte read
-                out[k] = _read_bf16_numpy(ckpt_path, k)
+            if f.get_slice(k).get_dtype() == "BF16":
+                bf16_keys.append(k)
             else:
                 out[k] = np.asarray(f.get_tensor(k), dtype=np.float32)
+    if bf16_keys:
+        with ckpt_path.open("rb") as fh:
+            hlen = int.from_bytes(fh.read(8), "little")
+            hdr = json.loads(fh.read(hlen).decode("utf-8"))
+            base = 8 + hlen
+            for k in bf16_keys:
+                meta = hdr[k]
+                s0, s1 = int(meta["data_offsets"][0]), int(meta["data_offsets"][1])
+                fh.seek(base + s0)
+                u16 = np.frombuffer(fh.read(s1 - s0), dtype="<u2").reshape(tuple(int(x) for x in meta["shape"]))
+                out[k] = (u16.astype(np.uint32) << np.uint32(16)).view(np.float32)
     return out
-
-
-def _read_bf16_numpy(ckpt_path: Path, key: str) -> np.ndarray:
-    with ckpt_path.open("rb") as fh:
-        hlen = int.from_bytes(fh.read(8), "little")
-        hdr = json.loads(fh.read(hlen).decode("utf-8"))
-        meta = hdr[key]
-        s0, s1 = int(meta["data_offsets"][0]), int(meta["data_offsets"][1])
-        fh.seek(8 + hlen + s0)
-        raw = fh.read(s1 - s0)
-    u16 = np.frombuffer(raw, dtype="<u2").reshape(tuple(int(x) for x in meta["shape"]))
-    return (u16.astype(np.uint32) << np.uint32(16)).view(np.float32)
 
 
 def _sigmoid(x: float) -> float:
@@ -332,8 +329,11 @@ def watch_training_run(run_dir: Path, arm: str, seed: int, poll_s: float = 20.0)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    from . import __version__
+
     os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
     ap = argparse.ArgumentParser(description="Pure-CPU zero-data longitudinal scry training MRI (`scry-watch`).")
+    ap.add_argument("--version", action="version", version=f"scry-watch {__version__}")
     ap.add_argument("--once", type=Path, default=None)
     ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--watch-run", type=Path, default=None)

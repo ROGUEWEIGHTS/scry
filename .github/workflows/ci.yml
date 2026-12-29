@@ -34,6 +34,12 @@ jobs:
           scry-hybrid --help
           scry-routing --version
           scry-routing --help
+          scry-audit --version
+          scry-audit --help
+          scry-lora --version
+          scry-lora --help
+          scry-watch --version
+          scry-watch --help
 
   unit-tests-hf:
     runs-on: ubuntu-latest

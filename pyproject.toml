@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scry"
-version = "0.5.0"
+version = "0.6.0"
 description = "Universal zero-data 3D tensor-geometry mechanistic interpretability scanner for neural networks (LLMs, VLMs, diffusion transformers, protein/DNA models)."
 readme = "README.md"
 license = { text = "Apache-2.0" }
@@ -62,4 +62,4 @@ scry-watch = "scry.training_mri:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-scry = ["checkpoint_view.html"]
+scry = ["checkpoint_view.html", "data/*.json", "data/*.json.gz"]

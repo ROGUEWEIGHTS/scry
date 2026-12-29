@@ -1,11 +1,14 @@
-# Depends on: __future__, json, pathlib, tempfile, unittest, numpy, safetensors.numpy, scry.lora_audit.
-# Provides: Pure-CPU unit tests verifying <1e-12 parity of O(r^2 d) LoRA math vs dense matrices, Regulator separation, conflict-free merges, and PEFT/MLX safetensors CLI round-trip.
+# Depends on: __future__, contextlib, io, json, pathlib, struct, tempfile, unittest, numpy, safetensors.numpy, scry.lora_audit.
+# Provides: Pure-CPU unit tests verifying <1e-12 parity of O(r^2 d) LoRA math vs dense matrices, Regulator separation, conflict-free merges, pure-NumPy BF16 LoRA loading, and PEFT/MLX safetensors CLI round-trip.
 """Pure-CPU unit tests for scry.lora_audit."""
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 from pathlib import Path
+import struct
 import tempfile
 import unittest
 
@@ -131,8 +134,11 @@ class TestLoraAudit(unittest.TestCase):
             }, str(mlx_dir / "adapters.safetensors"))
 
             out_json = root / "audit.json"
-            rc = LA.main([str(peft_dir), str(mlx_dir), "--mode", "subspace_prune", "--json-out", str(out_json)])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = LA.main([str(peft_dir), str(mlx_dir), "--mode", "subspace_prune", "--json-out", str(out_json)])
             self.assertEqual(rc, 0)
+            self.assertIn("Regulator mean=1.0000", buf.getvalue())
             rep = json.loads(out_json.read_text())
             self.assertEqual(rep["n_shared_modules"], 2)
             self.assertEqual(rep["adapters"][0]["format"], "peft")
@@ -140,6 +146,42 @@ class TestLoraAudit(unittest.TestCase):
             self.assertAlmostEqual(rep["summary"]["mean_regulator"], 1.0, places=5)
             self.assertEqual(rep["summary"]["recommended_strategy"], "linear_sum")
             self.assertIsNotNone(rep["summary"]["mean_commutator_norm"])
+
+    def test_bf16_lora_safetensors_pure_cpu_loading(self) -> None:
+        rng = np.random.default_rng(202)
+        d, r = 48, 4
+        qb, _ = np.linalg.qr(rng.standard_normal((d, 2 * r)))
+        qa, _ = np.linalg.qr(rng.standard_normal((d, 2 * r)))
+        a0, b0 = qa[:, :r].T.astype(np.float32), qb[:, :r].astype(np.float32)
+        a1, b1 = qa[:, r : 2 * r].T.astype(np.float32), qb[:, r : 2 * r].astype(np.float32)
+
+        def _write_bf16(path: Path, tensors: dict[str, np.ndarray]) -> None:
+            hdr, chunks, off = {}, [], 0
+            for k, arr in tensors.items():
+                raw = (np.asarray(arr, dtype=np.float32).view(np.uint32) >> np.uint32(16)).astype("<u2").tobytes()
+                hdr[k] = {"dtype": "BF16", "shape": list(arr.shape), "data_offsets": [off, off + len(raw)]}
+                chunks.append(raw)
+                off += len(raw)
+            hb = json.dumps(hdr).encode("utf-8")
+            with path.open("wb") as fh:
+                fh.write(struct.pack("<Q", len(hb)))
+                fh.write(hb)
+                for c in chunks:
+                    fh.write(c)
+
+        with tempfile.TemporaryDirectory() as td:
+            p0, p1 = Path(td) / "bf16_a.safetensors", Path(td) / "bf16_b.safetensors"
+            _write_bf16(p0, {
+                "base_model.model.layers.0.self_attn.q_proj.lora_A.weight": a0,
+                "base_model.model.layers.0.self_attn.q_proj.lora_B.weight": b0,
+            })
+            _write_bf16(p1, {
+                "base_model.model.layers.0.self_attn.q_proj.lora_A.weight": a1,
+                "base_model.model.layers.0.self_attn.q_proj.lora_B.weight": b1,
+            })
+            rep = LA.audit_adapter_paths([p0, p1])
+            self.assertEqual(rep["n_shared_modules"], 1)
+            self.assertGreater(rep["summary"]["mean_regulator"], 0.99)
 
 
 if __name__ == "__main__":
