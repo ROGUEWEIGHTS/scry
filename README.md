@@ -6,7 +6,7 @@
 
 > **Pointing an AI agent at this repo?** Have it read **[llms.txt](llms.txt)** for a token-efficient technical brief and copy-paste CLI recipes.
 
-[![Release](https://img.shields.io/badge/Release-v0.6.0-10b981.svg)](pyproject.toml)
+[![Release](https://img.shields.io/badge/Release-v0.7.0-10b981.svg)](pyproject.toml)
 [![Live Demo](https://img.shields.io/badge/HF%20Space-Live%202--vCPU%20Demo-f59e0b.svg)](https://huggingface.co/spaces/RogueWeights/scry-audit)
 [![Showcase](https://img.shields.io/badge/Web-rogueweights.com%2Fscry-f97316.svg)](https://rogueweights.com/scry/)
 [![CI](https://github.com/rogueweights/scry/actions/workflows/ci.yml/badge.svg)](https://github.com/rogueweights/scry/actions/workflows/ci.yml)
@@ -14,6 +14,7 @@
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776ab.svg)](pyproject.toml)
 [![Paper 1](https://img.shields.io/badge/Paper%201-10.5281%2Fzenodo.25643571-0ea5e9.svg)](https://doi.org/10.5281/zenodo.25643571)
 [![Paper 2](https://img.shields.io/badge/Paper%202-10.5281%2Fzenodo.25676413-f97316.svg)](https://doi.org/10.5281/zenodo.25676413)
+[![Paper 4](https://img.shields.io/badge/Paper%204-10.5281%2Fzenodo.25773228-a855f7.svg)](https://doi.org/10.5281/zenodo.25773228)
 
 ---
 
@@ -25,7 +26,7 @@
 # Pure-CPU install (Linux / macOS / Windows) — numpy, scipy, safetensors only
 git clone https://github.com/rogueweights/scry.git && cd scry
 pip install -e .
-python -m unittest discover -s tests -q   # 206 pure-CPU tests (~5s)
+python -m unittest discover -s tests -q   # 245 pure-CPU tests (~6s)
 ```
 
 **Try all 6 zero-download `scry-audit` tools directly on CPU (or deploy the free 2-vCPU Gradio app in `space/`):**
@@ -44,6 +45,9 @@ scry-audit merge-plan Qwen/Qwen3.8-27B WaltonFuture/Qwen3.8-27B-Riemann-8K sabic
 # 4. Cross-modality Neural Kingdom MRI (Speech, Vision, Time-Series, Protein, Diffusion, Robotics VLA, LLM)
 scry-audit kingdom openai/whisper-large-v3 --group whisper_enc
 scry-audit kingdom allenai/OLMo-2-1124-7B --revision stage1-step87000-tokens365B
+
+# 5. Extract a compact rank-4 reversible DPO Diversity Dial over HTTP-206 (Paper #4, 0 GB full DL)
+scry-audit dpo-dial allenai/Olmo-3-7B-Instruct-SFT allenai/Olmo-3-7B-Instruct-DPO --out-npz /tmp/dpo_dial.npz --rank 4
 ```
 
 Decode what a model was trained on **with zero prompts and zero full downloads** (`scry-audit decode` works even when `lm_head` is 100% frozen):
@@ -177,6 +181,9 @@ scry --model-dir /path/to/looped/ckpt --loop --out /tmp/loop_audit.json
 
 # 5. Auto-tag multi-bus mHC / Hyper-Connection streams (Qwen4, GLM-5.3, DeepSeek-V4.1)
 scry --model-dir /path/to/mhc/snapshot --bus-equivariance --out /tmp/bus_audit.json
+
+# 6. Audit noncommutative recurrence geometry & 2D (layer, pass) knockout sensitivity on CPU
+scry --model-dir /path/to/hf/snapshot --recurrence --window-size 4 --out /tmp/recurrence.json
 ```
 
 ---
@@ -185,9 +192,9 @@ scry --model-dir /path/to/mhc/snapshot --bus-equivariance --out /tmp/bus_audit.j
 
 | Command | What it does |
 |---|---|
-| `scry-audit` | Zero-download HTTP-206 forensics (`diff`), dual-side trigger→payload mind-reading (`decode`), zero-base mystery ID (`identify`), pre-download merge oracle (`merge-plan`), `lineage`, DNA `tree`, and cross-modality `kingdom` scans |
+| `scry-audit` | Zero-download HTTP-206 forensics (`diff`), dual-side trigger→payload mind-reading (`decode`), zero-base mystery ID (`identify`, 14 base families), pre-download merge oracle (`merge-plan`), reversible DPO diversity dial (`dpo-dial`), `lineage`, DNA `tree`, and cross-modality `kingdom` scans |
 | `scry-lora` | Exact $O(r^2 d)$ LoRA interference Regulator, commutator, and conflict-free merge (`gram_schmidt` / `subspace_prune`) |
-| `scry` | Core 3D weight scan, KV masks, `--unit-composites`, `--fold-attn-norms`, `--circuit`, `--checkpoints`, `--loop`, `--bus-equivariance`, `--reuse-only --conjugacy` |
+| `scry` | Core 3D weight scan, KV masks, `--unit-composites`, `--fold-attn-norms`, `--circuit`, `--checkpoints`, `--loop`, `--bus-equivariance`, `--recurrence`, `--reuse-only --conjugacy` |
 | `scry-track` | Multi-hop residual subspace tracking from `--heads`, `--scan`, or `--basis` |
 | `scry-hybrid` | Zero-data 3D hybrid geometry scan (Gated DeltaNet + Full Attention) |
 | `scry-routing` | Two-pass streaming cross-layer routing graph across hybrid architectures |
@@ -205,4 +212,5 @@ scry --model-dir /path/to/mhc/snapshot --bus-equivariance --out /tmp/bus_audit.j
 - **Modular Runtime & Knowledge Cartridges:** [github.com/rogueweights/loom](https://github.com/rogueweights/loom)
 - **Paper #1:** [Reading Circuits from Static Weights](https://doi.org/10.5281/zenodo.25643571)
 - **Paper #2:** [The Hidden Operating System Inside Large Language Models](https://doi.org/10.5281/zenodo.25676413)
+- **Paper #4:** [Reversible Diversity Collapse](https://doi.org/10.5281/zenodo.25773228)
 - **Interactive Showcase & Weights:** [rogueweights.com/scry/](https://rogueweights.com/scry/) · [huggingface.co/RogueWeights](https://huggingface.co/RogueWeights) · [rogueweights.com](https://rogueweights.com)

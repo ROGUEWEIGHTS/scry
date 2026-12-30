@@ -2,6 +2,18 @@
 
 All notable changes to `scry` are documented in this file.
 
+## [0.7.0] — 2026-12-29
+
+### Added
+- **Reversible Post-Training Diversity Dial & Edge Reversal (`dpo_dial.py`, `edge_reversal.py`, `scry-audit dpo-dial`):** Companion pure-CPU tooling for Paper #4 (*Reversible Diversity Collapse*, Zenodo `10.5281/zenodo.25773228`). Streams pre- and post-DPO checkpoints over HTTP-206 (`0 GB` full download) to extract compact rank-$r$ SVD diversity dials (`.npz`, e.g. `19.5 MiB` rank-4 all-layer dial recovering `68.9%` WikiText-2 PPL, `71.3%` embedding Vendi, `88.4%` token Vendi, and `100%` math Pass@8 on `Olmo-3-7B`) and measure edge-reversal / singular-vector alignment across SFT, DPO, and RL checkpoints.
+- **Zero-Data Noncommutative Recurrence Geometry (`recurrence_ops.py`, `recurrence_geometry.py`, `recurrence_scan.py`, `loom_recurrence_scan.py`, `scry --recurrence`):** Pure-CPU FP64 $O(D) \times GL(d_h) \times \text{monomial}$-invariant static recurrence scanner computing `OV` + Gaussian-Stein SwiGLU operators, exact schedule composition (`441` / `414` / `144`), 2D `(layer, pass)` knockout sensitivity, and candidate recurrent window discovery on standard Hugging Face and `LoomVResLoop` checkpoints.
+- **Full-Body QSA, 4-Bus Hyper-Connection & Mamba-2/ReLU² MRI (`qsa_hc_mri.py`, `mamba2_mri.py`):** Pure-FP64 zero-data geometry for QSA sparse block indexers, 4-bus GatedResidual hyper-connections, L01 PLE N-gram bus tables, embedding hypersphere audits, Mamba-2 SSM layers (with `nemotron_h` support in `kingdom_zoo.py`), and cubic `ReLU²` MoE layers.
+- **Recurrent Loop Dynamics, Trajectory & Training-Clock Invariants (`loop_trajectory.py`, `loop_dynamics_mri.py`, `training_clocks_mri.py`, `head_controls.py`, `fejer_resonance.py`, `word_trace_mri.py`):** Pure-CPU FP64 diagnostics for $O(D)$-invariant recurrent trajectory geometry (Slow-Highway vs. Fast-Workspace `SO(2)` split, collinear lock-in guard), Householder gate spans & RoPE $M(d)$ coherence, Pythagorean radial diffusion & innovation rank across training snapshots, stratified head controls, Fejér `SO(2)` resonance, and $GL(D)$-invariant word-trace Gram matrices.
+- **Expanded Base Registry & MoE/Mamba-2 Forensics (`base_fingerprints.json.gz`, `audit_extra.py`):** Added `Qwen/Qwen4-35B-A3B` to the embedded gauge-invariant fingerprint registry (now **14 base families**) and extended `scry-audit decode` to support MoE `shared_expert` / Mamba-2 `mixer` layouts and `tokenizer-compat/tokenizer.json` fallbacks.
+
+### Fixed
+- **`scry-watch` Training Log Fallback (`training_mri.py`):** Added `train.log` fallback parsing and `Ginv` / Noether residual telemetry extraction.
+
 ## [0.6.0] — 2026-12-29
 
 ### Added

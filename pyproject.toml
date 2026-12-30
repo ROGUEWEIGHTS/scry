@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scry"
-version = "0.6.0"
+version = "0.7.0"
 description = "Universal zero-data 3D tensor-geometry mechanistic interpretability scanner for neural networks (LLMs, VLMs, diffusion transformers, protein/DNA models)."
 readme = "README.md"
 license = { text = "Apache-2.0" }
@@ -47,6 +47,7 @@ Homepage = "https://rogueweights.com"
 Repository = "https://github.com/rogueweights/scry"
 "Paper 1 (scry)" = "https://doi.org/10.5281/zenodo.25643571"
 "Paper 2 (Hidden OS)" = "https://doi.org/10.5281/zenodo.25676413"
+"Paper 4 (Diversity)" = "https://doi.org/10.5281/zenodo.25773228"
 "Hugging Face" = "https://huggingface.co/RogueWeights"
 
 [project.scripts]

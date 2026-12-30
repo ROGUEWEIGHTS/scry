@@ -1,10 +1,10 @@
-# Depends on: __future__, scry.{anatomy,base_registry,circuit_extras,cohomological_spectral,core,dit_bio_mri,dpo_dial,edge_reversal,eval_helpers,fejer_resonance,forensics_math,gauge_invariants,head_controls,kingdom_zoo,lora_audit,merge_oracle,metrics,mlp_gauge,modern_routing,mtp_mri,norm_fold,phylo_tree,qsa_hc_mri,quiver_invariants,relu2_gauge_orbit,remote_fetch,training_mri,vision_bus,weight_mindread,word_trace_mri}.
+# Depends on: __future__, scry.{anatomy,base_registry,circuit_extras,cohomological_spectral,core,dit_bio_mri,dpo_dial,edge_reversal,eval_helpers,fejer_resonance,forensics_math,gauge_invariants,head_controls,kingdom_zoo,loom_recurrence_scan,loop_dynamics_mri,loop_trajectory,lora_audit,mamba2_mri,merge_oracle,metrics,mlp_gauge,modern_routing,mtp_mri,norm_fold,phylo_tree,qsa_hc_mri,quiver_invariants,recurrence_geometry,recurrence_ops,recurrence_scan,relu2_gauge_orbit,remote_fetch,training_clocks_mri,training_mri,vision_bus,weight_mindread,word_trace_mri}.
 # Provides: Top-level public API and package version for scry.
 """scry: Universal zero-data 3D tensor-geometry weight scanner for neural networks."""
 
 from __future__ import annotations
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 
 from .anatomy import extract_team_subspace, head_core_retention
 from .circuit_extras import (
@@ -79,6 +79,7 @@ from .lora_audit import (
     lora_principal_angles,
     lora_regulator_matrix,
 )
+from .mamba2_mri import analyze_mamba2_ssm_layer, analyze_relu2_moe_layer
 from .metrics import ScalingOptions, analyze_3way_tensor, hosvd_core
 from .mlp_gauge import canonical_balanced_gated_mlp
 from .modern_routing import (
@@ -103,11 +104,31 @@ from .loop_dynamics_mri import (
     analyze_rope_distance_coherence,
     decompose_rotation_mixing_step,
 )
+from .loop_trajectory import (
+    analyze_late_drift_coherence,
+    classify_trajectory_behavior,
+    compute_channel_split_trajectory,
+    compute_trajectory_geometry,
+    partition_so2_channels_from_w_chan,
+    spearman_corr,
+)
 from .quiver_invariants import (
     balance_swiglu_for_quant,
     quiver_path_core,
     quiver_path_invariants,
 )
+from .recurrence_geometry import (
+    analyze_noncommutative_core,
+    analyze_schedule_geometry,
+    analyze_spatiotemporal_knockout,
+    compose_knockout_schedule,
+    compose_recurrence_schedule,
+    discover_recurrent_windows,
+    project_ov_operator,
+    swiglu_stein_jacobian,
+)
+from .recurrence_scan import scan_checkpoint_recurrence, scan_hf_recurrence
+from .loom_recurrence_scan import scan_loom_recurrence
 from .relu2_gauge_orbit import (
     apply_relu2_gauge_np,
     relu2_functional_phi,
@@ -186,20 +207,26 @@ __all__ = [
     "analyze_householder_gate_subspaces",
     "analyze_innovation_rank",
     "analyze_layer_qo",
+    "analyze_late_drift_coherence",
     "analyze_layer_visual_bus",
     "analyze_lm_head_common_mode",
+    "analyze_mamba2_ssm_layer",
     "analyze_merge_compatibility",
     "analyze_mha_symmetry_and_trace",
     "analyze_mhc_base_24",
     "analyze_mlp_layer",
     "analyze_moe_visual_routers",
+    "analyze_noncommutative_core",
     "analyze_ple_static_bus",
     "analyze_projector_vs_text",
     "analyze_qsa_sparse_indexer",
     "analyze_radial_diffusion",
+    "analyze_relu2_moe_layer",
     "analyze_rope_distance_coherence",
     "analyze_s4_mhc_equivariance",
+    "analyze_schedule_geometry",
     "analyze_so2_fejer_resonance",
+    "analyze_spatiotemporal_knockout",
     "analyze_trajectory_phase_resonance",
     "analyze_transplant_drift",
     "analyze_value_residual_layer",
@@ -218,13 +245,18 @@ __all__ = [
     "canonical_loop_height",
     "chunked_project_axes_vocab",
     "classify_posttrain_signature",
+    "classify_trajectory_behavior",
     "compare_lineage_fingerprints",
+    "compose_knockout_schedule",
+    "compose_recurrence_schedule",
     "composite_kv_scores",
     "compute_bilateral_spectrum",
+    "compute_channel_split_trajectory",
     "compute_ov_composite_spectrum",
     "compute_ov_sign_profile",
     "compute_swiglu_invariant_profile",
     "compute_token_gram_cka",
+    "compute_trajectory_geometry",
     "decode_input_trigger_axes_vocab",
     "decode_residual_axes_vocab",
     "decode_tensor_bytes",
@@ -234,6 +266,7 @@ __all__ = [
     "deserialize_fingerprint",
     "discover_attention_blocks",
     "discover_checkpoint_layout",
+    "discover_recurrent_windows",
     "equivariant_bus_decompose",
     "evaluate_head_control_split",
     "expand_gqa_kv",
@@ -264,8 +297,10 @@ __all__ = [
     "ov_factors_from_weights",
     "ov_spectrum_sign",
     "partition_head_controls",
+    "partition_so2_channels_from_w_chan",
     "positive_laplace_depth_kernel",
     "prepare_centered_wu",
+    "project_ov_operator",
     "qk_effective_rank_groups",
     "qk_factors_from_weights",
     "qk_symmetry_fraction",
@@ -278,15 +313,20 @@ __all__ = [
     "resolvent_holomorphy_audit",
     "run_merge_plan",
     "scan_bus_coupling",
+    "scan_checkpoint_recurrence",
     "scan_checkpoint_scry",
+    "scan_hf_recurrence",
+    "scan_loom_recurrence",
     "scan_remote_attention_kingdom",
     "select_dpo_dial_keys",
     "serialize_fingerprint",
+    "spearman_corr",
     "spectral_vendi_rank",
     "static_cliff_team",
     "summarize_value_residual",
     "swiglu_gauge_invariant_gnorm",
     "swiglu_noether_residual",
+    "swiglu_stein_jacobian",
     "top_svd_factors",
     "trace_gram_matrix",
     "verify_conjugation_invariance",
