@@ -332,9 +332,15 @@ def main() -> None:
     from . import circuit_cli
     from .options import parse_args
     parser, args = parse_args()
-    if args.loop or args.bus_equivariance or args.checkpoints or args.functional or args.circuit is not None:
+    if args.loop or args.bus_equivariance or args.recurrence or args.checkpoints or args.functional or args.circuit is not None:
         try:
-            if args.bus_equivariance:
+            if args.recurrence:
+                from .recurrence_scan import scan_checkpoint_recurrence
+                result = scan_checkpoint_recurrence(
+                    args.model_dir, window_size=args.window_size, subspace_rank=args.subspace_rank,
+                    include_mlp=(not args.no_mlp_stein),
+                )
+            elif args.bus_equivariance:
                 from .bus_equivariance import scan_checkpoint_bus_equivariance
                 result = scan_checkpoint_bus_equivariance(args.model_dir)
             elif args.loop:

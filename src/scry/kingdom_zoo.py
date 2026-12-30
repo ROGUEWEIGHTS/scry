@@ -72,6 +72,7 @@ _PATTERNS: tuple[tuple[str, str, str, str, str, str], ...] = (
     ("vla_llm", r"^language_model\.model\.layers\.(\d+)\.self_attn\.q_proj\.weight$", ".k_proj.weight", ".v_proj.weight", ".o_proj.weight", "text"),
     ("musicgen_dec", r"^decoder\.model\.decoder\.layers\.(\d+)\.self_attn\.q_proj\.weight$", ".k_proj.weight", ".v_proj.weight", ".out_proj.weight", "decoder"),
     ("llm_lm", r"^model\.language_model\.layers\.(\d+)\.self_attn\.q_proj\.weight$", ".k_proj.weight", ".v_proj.weight", ".o_proj.weight", "text"),
+    ("nemotron_h", r"^backbone\.layers\.(\d+)\.mixer\.q_proj\.weight$", ".k_proj.weight", ".v_proj.weight", ".o_proj.weight", "text"),
     ("llm_std", r"^model\.layers\.(\d+)\.self_attn\.q_proj\.weight$", ".k_proj.weight", ".v_proj.weight", ".o_proj.weight", "text"),
 )
 

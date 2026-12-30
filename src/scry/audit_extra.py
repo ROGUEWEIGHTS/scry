@@ -18,13 +18,21 @@ from .remote_fetch import RemoteSafetensors
 
 
 def _late_probe_keys(wmap: dict[str, str], lay: dict[str, Any]) -> tuple[list[str], str | None]:
-    p, fa = lay["prefix"], lay["fa_picks"]
+    p, fa, asub = lay["prefix"], lay["fa_picks"], lay.get("attn_sub", "self_attn")
     picks = [fa[-1]] if fa else []
     n_l = max((int(k.split(p, 1)[1].split(".", 1)[0]) for k in wmap if k.startswith(p)), default=(picks[-1] if picks else 0))
-    if n_l not in picks:
-        picks.append(n_l)
-    keys = [f"{p}{li}{suf}" for li in picks for suf in (".self_attn.o_proj.weight", ".mlp.down_proj.weight") if f"{p}{li}{suf}" in wmap]
-    norm_k = next((k for k in ("model.language_model.norm.weight", "language_model.model.norm.weight", "model.norm.weight") if k in wmap), None)
+    for extra in (n_l - 1, n_l):
+        if extra >= 0 and extra not in picks:
+            picks.append(extra)
+    sufs = (
+        f".{asub}.o_proj.weight",
+        ".mlp.down_proj.weight",
+        ".mlp.shared_expert.down_proj.weight",
+        ".mixer.shared_experts.down_proj.weight",
+        ".mixer.out_proj.weight",
+    )
+    keys = [f"{p}{li}{suf}" for li in picks for suf in sufs if f"{p}{li}{suf}" in wmap]
+    norm_k = next((k for k in ("model.language_model.norm.weight", "language_model.model.norm.weight", "backbone.norm_f.weight", "model.norm.weight") if k in wmap), None)
     return keys, norm_k
 
 
@@ -60,17 +68,22 @@ def run_decode(
             raise ValueError(f"Output head/embedding key {wu_key!r} not found in base repo {base_repo!r}")
         probe_ks, norm_k = _late_probe_keys(fb.wmap, lay)
         probe_ks = [k for k in probe_ks if k in ft.wmap]
-        trig_ks = [f"{p}0{suf}" for suf in (".mlp.gate_proj.weight", ".self_attn.q_proj.weight") if include_triggers and f"{p}0{suf}" in fb.wmap and f"{p}0{suf}" in ft.wmap]
-        trig_nks = [f"{p}0{suf}" for suf in (".post_attention_layernorm.weight", ".input_layernorm.weight") if trig_ks and f"{p}0{suf}" in fb.wmap]
-        we_k = next((k for k in ("model.embed_tokens.weight", "model.language_model.embed_tokens.weight", "language_model.model.embed_tokens.weight") if k in fb.wmap), None)
+        trig_sufs = (".mlp.gate_proj.weight", ".mlp.shared_expert.gate_proj.weight", ".mlp.gate.weight", ".self_attn.q_proj.weight", ".linear_attn.in_proj_qkv.weight", ".mixer.in_proj.weight")
+        trig_ks = [f"{p}0{suf}" for suf in trig_sufs if include_triggers and f"{p}0{suf}" in fb.wmap and f"{p}0{suf}" in ft.wmap][:2]
+        trig_nks = [f"{p}0{suf}" for suf in (".post_attention_layernorm.weight", ".input_layernorm.weight", ".norm.weight") if trig_ks and f"{p}0{suf}" in fb.wmap]
+        we_k = next((k for k in ("model.embed_tokens.weight", "model.language_model.embed_tokens.weight", "language_model.model.embed_tokens.weight", "backbone.embeddings.weight") if k in fb.wmap), None)
         tc = fb.cfg.get("text_config", fb.cfg) if isinstance(fb.cfg.get("text_config"), dict) else fb.cfg
         if we_k is None and bool(tc.get("tie_word_embeddings", False)):
             we_k = wu_key
 
-        try:
-            id_to_tok = WM.decode_vocab_from_tokenizer_json(fb._get("tokenizer.json"))
-        except Exception:
-            id_to_tok = {}
+        id_to_tok: dict[int, str] = {}
+        for tok_path in ("tokenizer.json", "tokenizer-compat/tokenizer.json"):
+            try:
+                id_to_tok = WM.decode_vocab_from_tokenizer_json(fb._get(tok_path))
+                break
+            except Exception:
+                continue
+        if not id_to_tok:
             warnings.append("base tokenizer.json unavailable; showing raw token IDs")
 
         # Phase 1: Early L0 input-read triggers (stream W_E, compute, immediately free W_E!)
@@ -83,7 +96,7 @@ def run_decode(
                     dw0 = wt0[tk].astype(np.float64) - wb0[tk].astype(np.float64)
                     if float(np.linalg.norm(dw0)) > 1e-8 * max(float(np.linalg.norm(wb0[tk])), 1e-12):
                         _, s0, v0 = WM.top_svd_factors(dw0, rank=3)
-                        nk = f"{p}0.post_attention_layernorm.weight" if "mlp." in tk else f"{p}0.input_layernorm.weight"
+                        nk = f"{p}0.post_attention_layernorm.weight" if "mlp." in tk else (f"{p}0.norm.weight" if "mixer." in tk else f"{p}0.input_layernorm.weight")
                         g0 = WM.effective_rms_gain(wb0.get(nk), we_b.shape[1], cfg=fb.cfg)
                         ax0 = WM.chunked_project_axes_vocab(v0, s0, we_b, id_to_tok, rms_gain=g0, top_k=8, n_axes=2)
                         if ax0:
@@ -93,7 +106,7 @@ def run_decode(
         elif include_triggers and trig_ks and we_k is None:
             warnings.append("embed_tokens missing and embeddings are untied; skipped L0 trigger decoding")
 
-        # Phase 2: Late residual write payloads (stream base W_U + late probes, chunked projection!)
+        # Phase 2: Late residual write payloads (stream base W_U + late probes; auto-fallback to mid-layer if late frozen!)
         wb = fb.fetch(probe_ks + ([norm_k] if norm_k else []) + [wu_key])
         wu_b = wb.pop(wu_key)
         rms_g = WM.effective_rms_gain(wb.pop(norm_k, None) if norm_k else None, wu_b.shape[1], cfg=fb.cfg)
@@ -108,6 +121,26 @@ def run_decode(
                 if ax:
                     axes_map[k.replace(p, "L").replace(".weight", "")] = ax
         del wb, wt
+        if not axes_map:
+            mid_picks = [li for li in reversed(lay["fa_picks"][:-1])] + [li for li in reversed(lay["lin_picks"])]
+            mid_ks = [
+                f"{p}{li}{suf}"
+                for li in mid_picks[:2]
+                for suf in (".self_attn.o_proj.weight", ".mlp.down_proj.weight", ".mlp.shared_expert.down_proj.weight", ".linear_attn.out_proj.weight")
+                if f"{p}{li}{suf}" in fb.wmap and f"{p}{li}{suf}" in ft.wmap
+            ]
+            if mid_ks:
+                wbm, wtm = fb.fetch(mid_ks), ft.fetch(mid_ks)
+                for k in mid_ks:
+                    if k in wbm and k in wtm and wbm[k].shape == wtm[k].shape:
+                        dw = wtm[k].astype(np.float64) - wbm[k].astype(np.float64)
+                        if float(np.linalg.norm(dw)) <= 1e-8 * max(float(np.linalg.norm(wbm[k])), 1e-12):
+                            continue
+                        u, sv = WM.top_left_svd(dw, rank=4)
+                        ax = WM.chunked_project_axes_vocab(u, sv, wu_b, id_to_tok, rms_gain=rms_g, top_k=8, n_axes=2)
+                        if ax:
+                            axes_map[k.replace(p, "L").replace(".weight", "")] = ax
+                del wbm, wtm
         gc.collect()
 
         # Phase 3: Optional block-chunked full-vocab dW_U shift (no full diff copy!)

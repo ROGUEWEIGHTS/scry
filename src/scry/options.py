@@ -34,6 +34,11 @@ def parse_args():
                       help="Audit looped core weights (LoomVResLoopPlus FP32/GeoQ4, GLM Loop 5B, Inkling Mini), or visit traces with --token-ids")
     mode.add_argument("--bus-equivariance", action="store_true",
                       help="Decompose multi-bus / mHC mixing operators (Qwen4, GLM-5.3, DeepSeek-V4.1) into trivial vs rotating/private irreps")
+    mode.add_argument("--recurrence", action="store_true",
+                      help="Zero-data noncommutative recurrence geometry, 2D (layer, pass) knockout sensitivity, and candidate recurrent window scan")
+    parser.add_argument("--window-size", type=int, default=4, help="Contiguous recurrent window width for --recurrence (default 4)")
+    parser.add_argument("--subspace-rank", type=int, default=64, help="Canonical O(D)-covariant subspace rank for --recurrence (default 64)")
+    parser.add_argument("--no-mlp-stein", action="store_true", help="Use OV-only operators (skip Gaussian-Stein SwiGLU Jacobian) in --recurrence")
     mode.add_argument("--functional", nargs=2, metavar=("TARGET", "DONOR"),
                       help="Compare updates e.g. 7:heads=0,1 8:mlp or 7:block 8:block")
     parser.add_argument("--token-ids", type=Path, help="JSON token array for --functional or --loop")
@@ -71,8 +76,8 @@ def parse_args():
     for key, default in defaults.items():
         if not hasattr(args, key):
             setattr(args, key, default)
-        elif args.loop or args.bus_equivariance:
-            parser.error(f"Scan option {key} cannot be used with --loop or --bus-equivariance")
+        elif args.loop or args.bus_equivariance or args.recurrence:
+            parser.error(f"Scan option {key} cannot be used with --loop, --bus-equivariance, or --recurrence")
         elif args.checkpoints and key != "include_mlp":
             parser.error(f"--{key.replace('_', '-')} cannot be used with --checkpoints")
         elif args.circuit is not None:

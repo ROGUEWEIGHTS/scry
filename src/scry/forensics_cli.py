@@ -37,48 +37,63 @@ def _stratified_row_starts(vocab_size: int, rows_per_band: int = 256, *, fixed_l
 
 
 def discover_probe_layout(wmap: dict[str, str], cfg: dict[str, Any]) -> dict[str, Any]:
-    """Auto-discover layer prefix, full-attention layer indices, linear layers, and lm_head/embed keys."""
+    """Auto-discover layer prefix, attention/linear/MoE probe indices, and lm_head/embed keys."""
     tc = cfg.get("text_config", cfg) if isinstance(cfg.get("text_config"), dict) else cfg
     if any(k.startswith("model.language_model.layers.") for k in wmap):
         prefix = "model.language_model.layers."
     elif any(k.startswith("language_model.model.layers.") for k in wmap):
         prefix = "language_model.model.layers."
+    elif any(k.startswith("backbone.layers.") for k in wmap):
+        prefix = "backbone.layers."
     else:
         prefix = "model.layers."
-    fa_layers, lin_layers = [], []
+    attn_sub = "mixer" if any(k.endswith(".mixer.o_proj.weight") for k in wmap) else "self_attn"
+    fa_layers, lin_layers, moe_layers = [], [], []
     n_layers = int(tc.get("num_hidden_layers", 32))
     for i in range(n_layers):
-        if f"{prefix}{i}.self_attn.o_proj.weight" in wmap:
+        if f"{prefix}{i}.{attn_sub}.o_proj.weight" in wmap:
             fa_layers.append(i)
-        if f"{prefix}{i}.linear_attn.out_proj.weight" in wmap:
+        if f"{prefix}{i}.linear_attn.out_proj.weight" in wmap or f"{prefix}{i}.mixer.out_proj.weight" in wmap:
             lin_layers.append(i)
-    picks = [fa_layers[int(len(fa_layers) * f)] for f in (0.28, 0.56, 0.90)] if len(fa_layers) >= 3 else fa_layers
-    picks = sorted(set(picks))
-    lin_picks = [lin_layers[len(lin_layers) // 2], lin_layers[-2]] if len(lin_layers) >= 4 else lin_layers[:2]
-    wu_candidates = (
-        "lm_head.weight",
-        "model.language_model.lm_head.weight",
-        "language_model.lm_head.weight",
-        "model.language_model.embed_tokens.weight",
-        "language_model.model.embed_tokens.weight",
-        "model.embed_tokens.weight",
-    )
-    wu_k = next((k for k in wu_candidates if k in wmap), "model.embed_tokens.weight")
+        if f"{prefix}{i}.mixer.shared_experts.down_proj.weight" in wmap or f"{prefix}{i}.mixer.gate.weight" in wmap:
+            moe_layers.append(i)
+    picks = sorted(set([fa_layers[int(len(fa_layers) * f)] for f in (0.28, 0.56, 0.90)] if len(fa_layers) >= 3 else fa_layers))
+    lin_picks = sorted(set([lin_layers[len(lin_layers) // 2], lin_layers[-2]] if len(lin_layers) >= 4 else lin_layers[:2]))
+    moe_picks = sorted(set([moe_layers[int(len(moe_layers) * f)] for f in (0.28, 0.56, 0.95)] if len(moe_layers) >= 3 else moe_layers))
+    wu_cands = ("lm_head.weight", "model.language_model.lm_head.weight", "language_model.lm_head.weight",
+                "model.language_model.embed_tokens.weight", "language_model.model.embed_tokens.weight",
+                "backbone.embeddings.weight", "model.embed_tokens.weight")
+    wu_k = next((k for k in wu_cands if k in wmap), "model.embed_tokens.weight")
     return {
-        "prefix": prefix, "fa_picks": picks, "lin_picks": sorted(set(lin_picks)), "wu_key": wu_k,
-        "n_heads": int(tc.get("num_attention_heads", 0)),
+        "prefix": prefix, "attn_sub": attn_sub, "fa_picks": picks, "lin_picks": lin_picks, "moe_picks": moe_picks,
+        "wu_key": wu_k, "n_heads": int(tc.get("num_attention_heads", 0)),
         "n_kv": int(tc.get("num_key_value_heads", tc.get("num_attention_heads", 0))),
         "head_dim": int(tc.get("head_dim", int(tc.get("hidden_size", 0)) // max(int(tc.get("num_attention_heads", 1)), 1))),
     }
 
 
-def _diff_keys(layout: dict[str, Any]) -> tuple[list[str], list[str], list[str]]:
-    p = layout["prefix"]
-    return (
-        [f"{p}{i}.self_attn.o_proj.weight" for i in layout["fa_picks"]],
-        [f"{p}{i}.mlp.down_proj.weight" for i in layout["fa_picks"]],
-        [f"{p}{i}.linear_attn.out_proj.weight" for i in layout["lin_picks"]],
-    )
+def _diff_keys(layout: dict[str, Any], wmap: dict[str, str] | None = None) -> tuple[list[str], list[str], list[str]]:
+    p, asub = layout["prefix"], layout.get("attn_sub", "self_attn")
+    attn = [f"{p}{i}.{asub}.o_proj.weight" for i in layout["fa_picks"]]
+    lin = [
+        f"{p}{i}.mixer.out_proj.weight" if (wmap is not None and f"{p}{i}.mixer.out_proj.weight" in wmap) else f"{p}{i}.linear_attn.out_proj.weight"
+        for i in layout["lin_picks"]
+    ]
+    mlp: list[str] = []
+    for i in layout["fa_picks"]:
+        for cand in (f"{p}{i}.mlp.down_proj.weight", f"{p}{i}.mlp.shared_expert.down_proj.weight", f"{p}{i}.mlp.gate.weight"):
+            if wmap is None:
+                mlp.append(cand); break
+            if cand in wmap:
+                mlp.append(cand)
+                if cand.endswith(".mlp.down_proj.weight"):
+                    break
+    if not mlp:
+        for i in layout.get("moe_picks", ()):
+            for cand in (f"{p}{i}.mixer.shared_experts.down_proj.weight", f"{p}{i}.mixer.gate.weight"):
+                if wmap is None or cand in wmap:
+                    mlp.append(cand)
+    return attn, mlp, lin
 
 
 def run_diff(
@@ -99,7 +114,7 @@ def run_diff(
             print(f"[scry-audit] Streaming probe tensors from base {base_repo} ...", file=sys.stderr, flush=True)
         with RemoteSafetensors(base_repo, anonymous=anonymous, max_bytes=max_bytes) as fb:
             layout = discover_probe_layout(fb.wmap, fb.cfg)
-            attn_ks, mlp_ks, lin_ks = _diff_keys(layout)
+            attn_ks, mlp_ks, lin_ks = _diff_keys(layout, fb.wmap)
             wb = fb.fetch(attn_ks + mlp_ks + lin_ks)
             if layout["wu_key"] in fb.wmap:
                 vocab_v = fb.tensor_shape(layout["wu_key"])[0]
@@ -174,21 +189,23 @@ def build_lineage_fingerprint_from_tensors(
     mb_streamed: float = 0.0,
 ) -> dict[str, Any]:
     """Compute strictly O(D) x GL(d_h) x P x monomial-invariant lineage fingerprint from raw layer tensors."""
-    p = lay["prefix"]
+    p, asub = lay["prefix"], lay.get("attn_sub", "self_attn")
     spectra, ov_signs, swiglu = {}, {}, {}
     for idx, i in enumerate(picks):
         tag = f"probe_{idx}"
-        o_key, v_key = f"{p}{i}.self_attn.o_proj.weight", f"{p}{i}.self_attn.v_proj.weight"
+        o_key, v_key = f"{p}{i}.{asub}.o_proj.weight", f"{p}{i}.{asub}.v_proj.weight"
         if o_key in ws and v_key in ws and lay["n_heads"] > 0 and lay["n_kv"] > 0 and lay["head_dim"] > 0:
             # Exact compact-QR OV composite spectrum: strictly invariant under O(D), GL(d_h), and head perm!
             spectra[f"{tag}_ov"] = F.compute_ov_composite_spectrum(ws[v_key], ws[o_key], lay["n_heads"], lay["n_kv"], lay["head_dim"], 64)
             ov_signs[tag] = F.compute_ov_sign_profile(ws[v_key], ws[o_key], lay["n_heads"], lay["n_kv"], lay["head_dim"])
-        down_key = f"{p}{i}.mlp.down_proj.weight"
-        if down_key in ws and all(f"{p}{i}.mlp.{x}_proj.weight" in ws for x in ("gate", "up")):
-            # Trilinear SwiGLU profile is strictly O(D) x P x monomial invariant (no raw down_proj spectrum leak!)
-            swiglu[tag] = F.compute_swiglu_invariant_profile(
-                ws[f"{p}{i}.mlp.gate_proj.weight"], ws[f"{p}{i}.mlp.up_proj.weight"], ws[down_key]
-            )
+        for mlp_sub in ("mlp", "mlp.shared_expert"):
+            down_key = f"{p}{i}.{mlp_sub}.down_proj.weight"
+            if down_key in ws and all(f"{p}{i}.{mlp_sub}.{x}_proj.weight" in ws for x in ("gate", "up")):
+                # Trilinear SwiGLU profile is strictly O(D) x P x monomial invariant (no raw down_proj spectrum leak!)
+                swiglu[tag] = F.compute_swiglu_invariant_profile(
+                    ws[f"{p}{i}.{mlp_sub}.gate_proj.weight"], ws[f"{p}{i}.{mlp_sub}.up_proj.weight"], ws[down_key]
+                )
+                break
     return {
         "repo": repo, "layout": lay, "spectra": spectra, "ov_signs": ov_signs,
         "swiglu": swiglu, "wu_rows": wu_rows, "mb_streamed": round(float(mb_streamed), 2),
@@ -201,14 +218,14 @@ def extract_lineage_fingerprint(repo: str, subdir: str = "", *, verbose: bool = 
         print(f"[scry-audit] Streaming lineage fingerprint from {repo} ...", file=sys.stderr, flush=True)
     with RemoteSafetensors(repo, subdir=subdir, anonymous=anonymous, max_bytes=max_bytes) as f:
         lay = discover_probe_layout(f.wmap, f.cfg)
-        p = lay["prefix"]
+        p, asub = lay["prefix"], lay.get("attn_sub", "self_attn")
         picks = lay["fa_picks"][-2:] if len(lay["fa_picks"]) >= 2 else lay["fa_picks"]
         keys = []
         for i in picks:
-            keys += [
-                f"{p}{i}.self_attn.v_proj.weight", f"{p}{i}.self_attn.o_proj.weight",
-                f"{p}{i}.mlp.gate_proj.weight", f"{p}{i}.mlp.up_proj.weight", f"{p}{i}.mlp.down_proj.weight",
-            ]
+            keys += [f"{p}{i}.{asub}.v_proj.weight", f"{p}{i}.{asub}.o_proj.weight"]
+            mlp_sub = "mlp" if f"{p}{i}.mlp.down_proj.weight" in f.wmap else "mlp.shared_expert"
+            if f"{p}{i}.{mlp_sub}.gate_proj.weight" in f.wmap:
+                keys += [f"{p}{i}.{mlp_sub}.gate_proj.weight", f"{p}{i}.{mlp_sub}.up_proj.weight", f"{p}{i}.{mlp_sub}.down_proj.weight"]
         ws = f.fetch(keys)
         if lay["wu_key"] in f.wmap:
             vocab_v = f.tensor_shape(lay["wu_key"])[0]
@@ -305,6 +322,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_mp.add_argument("donors", nargs="+", help="2+ donor Hugging Face repo IDs to audit before merging.")
     _add_common_io(p_mp)
 
+    p_dd = sub.add_parser("dpo-dial", help="Extract compact rank-r DPO Diversity Dial (.npz) over HTTP-206 without full download.")
+    p_dd.add_argument("pre_repo", help="Pre-DPO Hugging Face repo ID (e.g. Instruct-SFT).")
+    p_dd.add_argument("post_repo", help="Post-DPO Hugging Face repo ID (e.g. Instruct-DPO).")
+    p_dd.add_argument("--out-npz", type=Path, required=True, help="Output .npz path for rank-r SVD factors.")
+    p_dd.add_argument("--rank", type=int, default=4); p_dd.add_argument("--scope", choices=("all", "global", "qk_exit"), default="all")
+    _add_common_io(p_dd)
+
     args = ap.parse_args(argv)
     verbose = not args.quiet
     try:
@@ -345,6 +369,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 ap.error("merge-plan requires BASE and at least 2 DONOR repo IDs")
             res = MO.run_merge_plan(args.base, args.donors, verbose=verbose)
             summary_txt = MO.format_merge_plan(res)
+        elif args.cmd == "dpo-dial":
+            from . import dpo_dial as DD
+            res = DD.extract_remote_dpo_dial(args.pre_repo, args.post_repo, args.out_npz, rank=args.rank, scope=args.scope, verbose=verbose)
+            summary_txt = DD.format_dpo_dial_summary(res)
         else:
             res = KZ.scan_remote_attention_kingdom(args.repo, subdir=args.subdir, group=args.group, sample_layers=int(args.sample_layers), revision=args.revision)
             summary_txt = AE.format_kingdom_summary(res)
