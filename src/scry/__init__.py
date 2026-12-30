@@ -1,4 +1,4 @@
-# Depends on: __future__, scry.{anatomy,base_registry,circuit_extras,cohomological_spectral,core,dit_bio_mri,eval_helpers,forensics_math,gauge_invariants,kingdom_zoo,lora_audit,merge_oracle,metrics,mlp_gauge,modern_routing,mtp_mri,norm_fold,phylo_tree,quiver_invariants,relu2_gauge_orbit,remote_fetch,training_mri,vision_bus,weight_mindread}.
+# Depends on: __future__, scry.{anatomy,base_registry,circuit_extras,cohomological_spectral,core,dit_bio_mri,dpo_dial,edge_reversal,eval_helpers,fejer_resonance,forensics_math,gauge_invariants,head_controls,kingdom_zoo,lora_audit,merge_oracle,metrics,mlp_gauge,modern_routing,mtp_mri,norm_fold,phylo_tree,qsa_hc_mri,quiver_invariants,relu2_gauge_orbit,remote_fetch,training_mri,vision_bus,weight_mindread,word_trace_mri}.
 # Provides: Top-level public API and package version for scry.
 """scry: Universal zero-data 3D tensor-geometry weight scanner for neural networks."""
 
@@ -29,7 +29,27 @@ from .dit_bio_mri import (
     depth_reuse_summary,
     qk_symmetry_fraction,
 )
+from .dpo_dial import (
+    apply_lowrank_dial_np,
+    extract_lowrank_dial_factors,
+    extract_remote_dpo_dial,
+    format_dpo_dial_summary,
+    select_dpo_dial_keys,
+)
+from .edge_reversal import (
+    aggregate_reversal_profile,
+    analyze_edge_reversal_triad,
+    extract_yoyo_modes,
+    gram_vendi_score,
+    spectral_vendi_rank,
+)
 from .eval_helpers import static_cliff_team
+from .fejer_resonance import (
+    analyze_so2_fejer_resonance,
+    analyze_trajectory_phase_resonance,
+    angles_from_v14_w_chan,
+    fejer_dirichlet_power,
+)
 from .forensics_math import (
     analyze_delta_matrix,
     analyze_lm_head_common_mode,
@@ -45,6 +65,11 @@ from .gauge_invariants import (
     analyze_composite_bilinear,
     ov_factors_from_weights,
     qk_factors_from_weights,
+)
+from .head_controls import (
+    benchmark_head_control_methods,
+    evaluate_head_control_split,
+    partition_head_controls,
 )
 from .lora_audit import (
     lora_commutator_norm,
@@ -72,6 +97,12 @@ from .mtp_mri import (
     analyze_vocab_gram_alignment,
 )
 from .norm_fold import fold_attn_norms
+from .loop_dynamics_mri import (
+    analyze_activation_rank,
+    analyze_householder_gate_subspaces,
+    analyze_rope_distance_coherence,
+    decompose_rotation_mixing_step,
+)
 from .quiver_invariants import (
     balance_swiglu_for_quant,
     quiver_path_core,
@@ -98,6 +129,12 @@ from .base_registry import (
 from .kingdom_zoo import discover_attention_blocks, expand_gqa_kv, scan_remote_attention_kingdom
 from .merge_oracle import analyze_merge_compatibility, format_merge_plan, run_merge_plan
 from .phylo_tree import build_lineage_tree, format_lineage_tree
+from .qsa_hc_mri import (
+    analyze_embedding_sphere,
+    analyze_gated_hc_bus,
+    analyze_ple_static_bus,
+    analyze_qsa_sparse_indexer,
+)
 from .weight_mindread import (
     analyze_vocab_shift_full,
     chunked_project_axes_vocab,
@@ -113,20 +150,32 @@ from .vision_bus import (
     analyze_moe_visual_routers,
     analyze_projector_vs_text,
 )
+from .word_trace_mri import (
+    analyze_word_trace_algebra,
+    generate_operator_words,
+    trace_gram_matrix,
+    verify_conjugation_invariance,
+)
 
 __all__ = [
     "__version__",
     "RemoteSafetensors",
     "ScalingOptions",
+    "aggregate_reversal_profile",
     "analyze_3way_tensor",
+    "analyze_activation_rank",
     "analyze_attn_gate",
     "analyze_block_attn_res",
     "analyze_composite_bilinear",
     "analyze_cross_attn_coupling",
     "analyze_deepstack_orthogonality",
     "analyze_delta_matrix",
+    "analyze_edge_reversal_triad",
+    "analyze_embedding_sphere",
     "analyze_fc_dual_bus",
     "analyze_gated_attn_block",
+    "analyze_gated_hc_bus",
+    "analyze_householder_gate_subspaces",
     "analyze_layer_qo",
     "analyze_layer_visual_bus",
     "analyze_lm_head_common_mode",
@@ -135,15 +184,24 @@ __all__ = [
     "analyze_mhc_base_24",
     "analyze_mlp_layer",
     "analyze_moe_visual_routers",
+    "analyze_ple_static_bus",
     "analyze_projector_vs_text",
+    "analyze_qsa_sparse_indexer",
+    "analyze_rope_distance_coherence",
     "analyze_s4_mhc_equivariance",
+    "analyze_so2_fejer_resonance",
+    "analyze_trajectory_phase_resonance",
     "analyze_transplant_drift",
     "analyze_value_residual_layer",
     "analyze_vocab_gram_alignment",
     "analyze_vocab_shift_full",
+    "analyze_word_trace_algebra",
+    "angles_from_v14_w_chan",
+    "apply_lowrank_dial_np",
     "apply_relu2_gauge_np",
     "audit_head_score_alignment",
     "balance_swiglu_for_quant",
+    "benchmark_head_control_methods",
     "build_kv_budget_mask",
     "build_lineage_tree",
     "canonical_balanced_gated_mlp",
@@ -161,18 +219,27 @@ __all__ = [
     "decode_residual_axes_vocab",
     "decode_tensor_bytes",
     "decode_vocab_from_tokenizer_json",
+    "decompose_rotation_mixing_step",
     "depth_reuse_summary",
     "deserialize_fingerprint",
     "discover_attention_blocks",
     "discover_checkpoint_layout",
     "equivariant_bus_decompose",
+    "evaluate_head_control_split",
     "expand_gqa_kv",
+    "extract_lowrank_dial_factors",
+    "extract_remote_dpo_dial",
     "extract_team_subspace",
     "extract_wu_gram_offdiag",
+    "extract_yoyo_modes",
+    "fejer_dirichlet_power",
     "fold_attn_norms",
+    "format_dpo_dial_summary",
     "format_lineage_tree",
     "format_merge_plan",
+    "generate_operator_words",
     "gqa_group_balance",
+    "gram_vendi_score",
     "head_core_retention",
     "hosvd_core",
     "identify_fingerprint",
@@ -186,6 +253,7 @@ __all__ = [
     "lora_regulator_matrix",
     "ov_factors_from_weights",
     "ov_spectrum_sign",
+    "partition_head_controls",
     "positive_laplace_depth_kernel",
     "prepare_centered_wu",
     "qk_effective_rank_groups",
@@ -202,11 +270,15 @@ __all__ = [
     "scan_bus_coupling",
     "scan_checkpoint_scry",
     "scan_remote_attention_kingdom",
+    "select_dpo_dial_keys",
     "serialize_fingerprint",
+    "spectral_vendi_rank",
     "static_cliff_team",
     "summarize_value_residual",
     "swiglu_gauge_invariant_gnorm",
     "swiglu_noether_residual",
     "top_svd_factors",
+    "trace_gram_matrix",
+    "verify_conjugation_invariance",
     "watch_training_run",
 ]
