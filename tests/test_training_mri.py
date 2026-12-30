@@ -39,7 +39,11 @@ def _make_synthetic_loop_weights(seed: int, scale_perturb: float = 0.0) -> dict[
         w[f"{pref}.attn.o_proj.weight"] = (rng.standard_normal((d, nh * hd)) * 0.1).astype(np.float32)
         w[f"{pref}.attn.v_lambda"] = np.array(vl, dtype=np.float32)
         w[f"{pref}.attn.sink_logit"] = np.zeros((nh,), dtype=np.float32)
-        w[f"{pref}.mlp.down_proj.weight"] = (rng.standard_normal((d, dff)) * 0.1).astype(np.float32)
+        w[f"{pref}.mlp.gate_proj.weight"] = (rng.standard_normal((dff, d)) * 0.1).astype(np.float32)
+        up = (rng.standard_normal((dff, d)) * 0.1).astype(np.float32)
+        w[f"{pref}.mlp.up_proj.weight"] = up
+        sign = -0.6 if pref == "exit_layers.1" else 0.6
+        w[f"{pref}.mlp.down_proj.weight"] = (sign * up.T + rng.standard_normal((d, dff)) * 0.03).astype(np.float32)
     w["core.0.attn.nope_tap"] = (rng.standard_normal((nh, 2)) * 0.3 + scale_perturb).astype(np.float32)
     return w
 
@@ -73,6 +77,9 @@ class TestTrainingMri(unittest.TestCase):
             self.assertGreater(r1["v0_split_ram_ratio"], 5.0)
             self.assertIn("core.3->core.0 (LOOP WRAP)", r1["cross_loop_qov_vs_kov"])
             self.assertIn("u1_vs_du_subspace", r1["householder_audit"])
+            self.assertEqual(r1["blocks"]["core.0"]["mlp_swiglu_regime"]["regime"], "positive_metric_amplifier")
+            self.assertEqual(r1["blocks"]["exit_layers.1"]["mlp_swiglu_regime"]["regime"], "exit_inhibitor")
+            self.assertTrue(r1["swiglu_depth_summary"]["exit_flip_detected"])
 
             r2, _ = TM.scan_checkpoint_scry(c2, prev_bases=b1, basis_rank=8)
             self.assertIn("core.0.mlp.down_proj", r2["grassmann_drift_vs_prev"])

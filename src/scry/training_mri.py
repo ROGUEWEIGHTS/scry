@@ -1,5 +1,5 @@
-# Depends on: __future__, argparse, json, math, os, re, time, pathlib, typing, numpy, safetensors.
-# Provides: Pure-CPU zero-data longitudinal `scry` training-time MRI (`scan_checkpoint_scry`, `watch_training_run`, `scry-watch` CLI) recording per-checkpoint 3D head/OV spectra, V0 Split-RAM, 3-phase CompOVQK, Householder SVD & subspace angles, NoPE spherical induction kinematics, W_E sphere isotropy, MLP Marchenko-Pastur/Gini health, and sequential Grassmannian drift with zero GPU allocation.
+# Depends on: __future__, argparse, json, math, os, re, time, pathlib, typing, numpy, safetensors, scry.swiglu_regime_mri.
+# Provides: Pure-CPU zero-data longitudinal `scry` training-time MRI (`scan_checkpoint_scry`, `watch_training_run`, `scry-watch` CLI) recording per-checkpoint 3D head/OV spectra, V0 Split-RAM, 3-phase CompOVQK, Householder SVD & subspace angles, NoPE spherical induction kinematics, W_E sphere isotropy, MLP Marchenko-Pastur/Gini/SwiGLU-regime health, and sequential Grassmannian drift with zero GPU allocation.
 """Pure-CPU zero-data longitudinal scry training-time MRI watcher (`scry-watch`)."""
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from typing import Any, Sequence
 
 import numpy as np
 from safetensors import safe_open
+from .swiglu_regime_mri import analyze_swiglu_regime, summarize_swiglu_depth_profile
 
 
 def _load_tensors_cpu(ckpt_path: Path) -> dict[str, np.ndarray]:
@@ -154,7 +155,7 @@ def scan_checkpoint_scry(
     n_heads = d_model // head_dim
     n_kv = int(raw["prelude.0.attn.k_proj.weight"].shape[0]) // head_dim
     prefixes = [p for p in ("prelude.0", "prelude.1", "core.0", "core.1", "core.2", "core.3", "exit_layers.0", "exit_layers.1") if f"{p}.attn.q_proj.weight" in raw]
-    blocks_out, cached_ovqk, cur_bases = {}, {}, {}
+    blocks_out, cached_ovqk, cur_bases, swiglu_profs = {}, {}, {}, []
     total_dead, total_heads = 0, 0
 
     for pref in prefixes:
@@ -170,16 +171,25 @@ def scan_checkpoint_scry(
         mlp_sum, u_mlp = _svd_summary(mlp_down, top_k=12, return_u=basis_rank)
         if u_mlp is not None:
             cur_bases[f"{pref}.mlp.down_proj"] = u_mlp
+        mlp_reg = None
+        if f"{pref}.mlp.gate_proj.weight" in raw and f"{pref}.mlp.up_proj.weight" in raw:
+            mlp_pn = raw.get(f"{pref}.norm2.weight", raw.get(f"{pref}.mlp_norm.weight"))
+            mlp_reg = analyze_swiglu_regime(raw[f"{pref}.mlp.gate_proj.weight"], raw[f"{pref}.mlp.up_proj.weight"], mlp_down, pre_norm=mlp_pn)
+            swiglu_profs.append(mlp_reg)
         q_sum, _ = _svd_summary(raw[f"{pref}.attn.q_proj.weight"], top_k=8)
         k_sum, _ = _svd_summary(_k_proj_w(raw, pref), top_k=8)
         v_sum, _ = _svd_summary(raw[f"{pref}.attn.v_proj.weight"], top_k=8)
+        vl_sig = round(_sigmoid(float(raw[vl_k].item())), 5) if vl_k in raw else None
+        ov_mean = round(float(np.mean(fros)), 3)
+        dyn_ov = round((1.0 - vl_sig) * ov_mean, 3) if vl_sig is not None else ov_mean
         blocks_out[pref] = {
-            "ov_fro_min": min(fros), "ov_fro_mean": round(float(np.mean(fros)), 3), "ov_fro_max": max(fros),
-            "ov_fro_per_head": fros, "dead_heads": dead,
-            "v_lambda_sig": round(_sigmoid(float(raw[vl_k].item())), 5) if vl_k in raw else None,
+            "ov_fro_min": min(fros), "ov_fro_mean": ov_mean, "ov_fro_max": max(fros),
+            "dynamic_ov_fro": dyn_ov, "ov_fro_per_head": fros, "dead_heads": dead,
+            "v_lambda_sig": vl_sig,
             "sink_logits": [round(float(x), 3) for x in sinks.tolist()] if sinks is not None else None,
             "q_erank": q_sum["erank"], "k_erank": k_sum["erank"], "v_erank": v_sum["erank"],
             "mlp_down": mlp_sum, "mlp_write_gini": round(_gini(np.linalg.norm(mlp_down, axis=0)), 5),
+            "mlp_swiglu_regime": mlp_reg,
         }
 
     pair_specs = (
@@ -242,13 +252,15 @@ def scan_checkpoint_scry(
         if "nope_tap" not in k:
             continue
         arr = raw[k].astype(np.float64)
+        eff = np.tanh(arr)
         r_lag = np.linalg.norm(arr, axis=-1)
         v3 = np.concatenate([np.ones((arr.shape[0], 1)), arr], axis=-1)
         u3 = v3 / np.maximum(np.linalg.norm(v3, axis=-1, keepdims=True), 1e-12)
         cur_nope_dirs[k] = u3
         entry: dict[str, Any] = {
             "shape": list(arr.shape), "min": round(float(arr.min()), 4), "max": round(float(arr.max()), 4),
-            "absmean": round(float(np.abs(arr).mean()), 4), "r_lag": [round(float(x), 4) for x in r_lag.tolist()],
+            "absmean": round(float(np.abs(arr).mean()), 4), "eff_max": round(float(np.max(np.abs(eff))), 6),
+            "eff_absmean": round(float(np.abs(eff).mean()), 5), "r_lag": [round(float(x), 4) for x in r_lag.tolist()],
         }
         if isinstance(prev_nope, dict) and k in prev_nope and prev_nope[k].shape == u3.shape:
             dw = np.linalg.norm(u3 - prev_nope[k], axis=-1)
@@ -278,39 +290,46 @@ def scan_checkpoint_scry(
         "v0_trust_rho_exit0": round(exit0_vl / max(core1_vl, 1e-6), 2),
         "v0_trust_rho_exit1": round(exit1_vl / max(core1_vl, 1e-6), 2),
         "blocks": blocks_out, "cross_loop_qov_vs_kov": comp_out, "householder_audit": hh_out,
-        "nope_taps": nope_out, "embedding_sphere": emb_out, "grassmann_drift_vs_prev": drift_out,
+        "nope_taps": nope_out, "embedding_sphere": emb_out, "swiglu_depth_summary": summarize_swiglu_depth_profile(swiglu_profs), "grassmann_drift_vs_prev": drift_out,
     }, cur_bases
 
 
 def _latest_log_metrics(log_path: Path, phase: str) -> dict[str, Any]:
-    candidates = [log_path]
-    if log_path.name == "master.log":
-        candidates.extend([log_path.parent / "train.log", log_path.parent / phase / "train.log"])
-    target = next((p for p in candidates if p.exists()), None)
-    if target is None:
-        return {}
-    lines = target.read_text(errors="ignore").splitlines()
-    tag, start_idx = ("PHASE 2" if phase == "p2" else "PHASE 1"), 0
+    cands = [log_path] + ([log_path.parent / "train.log", log_path.parent / phase / "train.log"] if log_path.name == "master.log" else [])
+    target = next((p for p in cands if p.exists()), None)
+    if target is None: return {}
+    lines, tag, start_idx = target.read_text(errors="ignore").splitlines(), ("PHASE 2" if phase == "p2" else "PHASE 1"), 0
     for i, ln in enumerate(lines):
-        if tag in ln:
-            start_idx = i
-    pat = re.compile(
-        r"step\s+(\d+)/(\d+)\s+tok=\s*([\d.]+)M\s+loss=([\d.]+)\s+val_ppl=([\d.]+)\s+gnorm=([\d.]+)"
-        r"(?:\s+Ginv=([\d.]+)\s+noeth=([\d.]+))?\s+\(([\d.]+)s\)"
-    )
+        if tag in ln: start_idx = i
+    pat = re.compile(r"step\s+(\d+)/(\d+)\s+tok=\s*([\d.]+)M\s+loss=([\d.]+)\s+val_ppl=([\d.]+)\s+gnorm=([\d.]+)(?:\s+Ginv=([\d.]+)\s+noeth=([\d.]+))?(?:\s+exit_ud=([+-]?[\d.]+))?[^\n]*?\(([\d.]+)s\)")
     last: dict[str, Any] = {}
     for ln in lines[start_idx:]:
         m = pat.search(ln)
         if m:
-            last = {
-                "step": int(m.group(1)), "total_steps": int(m.group(2)), "tokens_m": float(m.group(3)),
-                "train_loss": float(m.group(4)), "val_ppl": float(m.group(5)), "gnorm": float(m.group(6)),
-                "elapsed_s": float(m.group(9)),
-            }
-            if m.group(7) is not None and m.group(8) is not None:
-                last["swiglu_g_inv"] = float(m.group(7))
-                last["swiglu_noether_rel"] = float(m.group(8))
+            last = {"step": int(m.group(1)), "total_steps": int(m.group(2)), "tokens_m": float(m.group(3)), "train_loss": float(m.group(4)), "val_ppl": float(m.group(5)), "gnorm": float(m.group(6)), "elapsed_s": float(m.group(10))}
+            if m.group(7) is not None and m.group(8) is not None: last["swiglu_g_inv"], last["swiglu_noether_rel"] = float(m.group(7)), float(m.group(8))
+            if m.group(9) is not None: last["exit1_mlp_ud_cos"] = float(m.group(9))
     return last
+
+
+def _ckpt_header_meta(ckpt_path: Path) -> dict[str, Any]:
+    """Read authoritative `step` and `k_choices` from safetensors metadata header (zero log-regex fragility)."""
+    from safetensors import safe_open
+    out: dict[str, Any] = {}
+    try:
+        with safe_open(str(ckpt_path), framework="numpy") as sf:
+            hdr = sf.metadata() or {}
+        if "step" in hdr and str(hdr["step"]).isdigit():
+            out["step"] = int(hdr["step"])
+        if "k_choices" in hdr and str(hdr["k_choices"]).strip():
+            out["k_choices"] = [int(x) for x in str(hdr["k_choices"]).split(",") if x.strip().isdigit()]
+    except Exception:
+        pass
+    if "step" not in out:
+        m = re.search(r"step(\d+)", ckpt_path.name)
+        if m:
+            out["step"] = int(m.group(1))
+    return out
 
 
 def watch_training_run(run_dir: Path, arm: str, seed: int, poll_s: float = 20.0) -> None:
@@ -328,7 +347,7 @@ def watch_training_run(run_dir: Path, arm: str, seed: int, poll_s: float = 20.0)
             time.sleep(12.0)
             if not ckpt.exists() or ckpt.stat().st_size != s1 or ckpt.stat().st_mtime != m1 or s1 <= 1_000_000:
                 continue
-            metrics = _latest_log_metrics(log_path, phase)
+            metrics = {**_latest_log_metrics(log_path, phase), **_ckpt_header_meta(ckpt)}
             step = int(metrics.get("step", 0))
             out_json = out_dir / f"scry_{phase}_step{step:05d}.json" if step > 0 else out_dir / f"scry_{phase}_t{int(m1)}.json"
             if not out_json.exists():
