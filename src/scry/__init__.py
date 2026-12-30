@@ -118,6 +118,12 @@ from .relu2_gauge_orbit import (
     swiglu_noether_residual,
 )
 from .remote_fetch import RemoteSafetensors, decode_tensor_bytes
+from .training_clocks_mri import (
+    analyze_angular_path_efficiency,
+    analyze_displacement_prediction_skill,
+    analyze_innovation_rank,
+    analyze_radial_diffusion,
+)
 from .training_mri import scan_checkpoint_scry, watch_training_run
 from .base_registry import (
     deserialize_fingerprint,
@@ -164,18 +170,21 @@ __all__ = [
     "aggregate_reversal_profile",
     "analyze_3way_tensor",
     "analyze_activation_rank",
+    "analyze_angular_path_efficiency",
     "analyze_attn_gate",
     "analyze_block_attn_res",
     "analyze_composite_bilinear",
     "analyze_cross_attn_coupling",
     "analyze_deepstack_orthogonality",
     "analyze_delta_matrix",
+    "analyze_displacement_prediction_skill",
     "analyze_edge_reversal_triad",
     "analyze_embedding_sphere",
     "analyze_fc_dual_bus",
     "analyze_gated_attn_block",
     "analyze_gated_hc_bus",
     "analyze_householder_gate_subspaces",
+    "analyze_innovation_rank",
     "analyze_layer_qo",
     "analyze_layer_visual_bus",
     "analyze_lm_head_common_mode",
@@ -187,6 +196,7 @@ __all__ = [
     "analyze_ple_static_bus",
     "analyze_projector_vs_text",
     "analyze_qsa_sparse_indexer",
+    "analyze_radial_diffusion",
     "analyze_rope_distance_coherence",
     "analyze_s4_mhc_equivariance",
     "analyze_so2_fejer_resonance",
