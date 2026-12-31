@@ -1,16 +1,20 @@
 # Static and visit-level scans for looped models
 
-`scry --loop` inspects recurrent/looped Transformer checkpoints (including `RogueWeights/Loom-Core-150M-v1` `LoomVResLoopPlus` FP32/GeoQ4, `jm2787/GLM5.4-5B-1130`, and `Goodfire/Inkling-2-Mini*`) statically on CPU from safetensors weights, and optionally records per-visit activations via MLX when `--token-ids` is supplied (GLM/Inkling).
+`scry --loop` inspects recurrent/looped Transformer checkpoints (including `RogueWeights/Loom-Core-150M-v1` and `Loom-Core-350M-v1.2`–`v1.6` FP32/GeoQ4, `jm2787/GLM5.4-5B-1130`, and `Goodfire/Inkling-2-Mini*`) statically on CPU from safetensors weights, and optionally records per-visit activations via MLX when `--token-ids` is supplied (GLM/Inkling).
 
-## LoomVResLoopPlus (`Loom-Core-150M-v1`) checkpoints
+## Loom-Core (`LoomVResLoop` v1.1–v1.6) checkpoints
 
-Pure-CPU `--loop` auto-detects both full-FP32 (`weights_LoomVResLoop*.safetensors`) and `GeoQ4` (`config_geoq4.json` + `weights_geoq4.safetensors`) bundles without MLX or a GPU. It unpacks core attention operators in FP64 and runs a static linearized operator audit (distinct from nonlinear token-level adaptive halting), emitting:
+Pure-CPU `--loop` auto-detects both full-FP32 (`weights_LoomVResLoop*.safetensors`) and `GeoQ4` (`config_geoq4.json` + `weights_geoq4.safetensors`) bundles across `LoomVResLoopPlus` (`150M-v1`), `LoomVResLoopV12` (`350M-v1.2` Cartan–Dieudonné Householder), and `v1.3`–`v1.6` (`SO(2)` / `AsymRad` + `Memory B`) without MLX or a GPU. It unpacks core attention operators in FP64 and runs a static linearized operator audit (distinct from nonlinear token-level adaptive halting), emitting:
 - **Resolvent holomorphy** (`spectral_radius`, `pole_margin = 1 - rho`, Kreiss lower bound, dynamical zeta)
 - **Full-depth Euler log-det spectrum** (`bottleneck_layers`, per-layer effective rank & log-volume)
 - **Canonical loop height** (`estimated_gamma`, `canonical_height_cv`, `recommended_halt_step`)
+- **Cartan–Householder & `V0` Split-RAM geometry** (`cartan_householder`, `v0_split_ram` on `v1.2`+)
+
+For noncommutative recurrence geometry and 2D `(layer, pass)` knockout sensitivity on any looped or standard HF checkpoint, also see `scry --recurrence`:
 
 ```sh
-scry --loop --model-dir /path/to/Loom-Core-150M-v1 --out /tmp/loom_core_loop.json
+scry --loop --model-dir /path/to/Loom-Core-350M-v1.6 --out /tmp/loom_core_loop.json
+scry --recurrence --model-dir /path/to/Loom-Core-350M-v1.6 --window-size 4 --out /tmp/loom_recurrence.json
 ```
 
 ## Quickstart

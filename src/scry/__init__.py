@@ -1,4 +1,4 @@
-# Depends on: __future__, scry.{anatomy,attention_reuse_mri,base_registry,cartridge_codec,cartridge_mri,circuit_extras,cohomological_spectral,core,deletion_geometry,dflash_mri,differential_mri,dit_bio_mri,dpo_dial,edge_reversal,eval_helpers,fejer_resonance,forensics_math,gated_swa_mri,gauge_invariants,head_controls,kingdom_zoo,loom_recurrence_scan,loop_dynamics_mri,loop_trajectory,lora_audit,mamba2_mri,merge_oracle,metrics,mlp_gauge,modern_routing,mtp_mri,norm_fold,open_set_router_math,phylo_tree,qsa_hc_mri,quiver_invariants,recurrence_geometry,recurrence_ops,recurrence_scan,relu2_gauge_orbit,remote_fetch,router_mri,swiglu_regime_mri,temporal_subspace,training_clocks_mri,training_mri,vision_bus,weight_mindread,word_trace_mri}.
+# Depends on: __future__, scry.{anatomy,attention_reuse_mri,base_registry,cartridge_codec,cartridge_mri,circuit_extras,cohomological_spectral,core,deletion_geometry,dflash_mri,differential_mri,discovery_trilogy,dit_bio_mri,dpo_dial,edge_reversal,eval_helpers,fejer_resonance,forensics_math,gated_swa_mri,gauge_invariants,head_controls,kingdom_zoo,loom_recurrence_scan,loop_dynamics_mri,loop_trajectory,lora_audit,mamba2_mri,merge_oracle,metrics,mlp_gauge,modern_routing,mtp_mri,norm_fold,open_set_router_math,phylo_tree,qsa_hc_mri,quiver_invariants,recurrence_geometry,recurrence_ops,recurrence_scan,relu2_gauge_orbit,remote_fetch,router_mri,swiglu_regime_mri,temporal_subspace,training_clocks_mri,training_mri,vision_bus,weight_mindread,word_trace_mri}.
 # Provides: Top-level public API and package version for scry.
 """scry: Universal zero-data 3D tensor-geometry weight scanner for neural networks."""
 
@@ -220,6 +220,10 @@ from .differential_mri import (
     lowrank_rollback_np, matrix_diff_spectrum, projected_rollback_np, random_subspace_rollback_np,
     so2_angle_shift_wchan, summarize_checkpoint_diff, swiglu_diff_summary, token_subspace_diff,
 )
+from .discovery_trilogy import (
+    diff_mri_predict_capabilities, nominate_addressable_transport_heads,
+    predict_cartridge_interference, score_discovery_radar, sign_g0_prediction,
+)
 from .temporal_subspace import (
     cartridge_output_subspace, composed_ov_input_subspace, evaluate_timing_predictor,
     full_block_read_subspace, mean_squared_principal_cosine, predict_cartridge_timing_subspace,
@@ -356,5 +360,6 @@ __all__ = [
     "random_subspace_rollback_np", "rollback_budget_audit", "select_topk_delete_mask",
     "shapley_pass_attribution", "so2_angle_shift_wchan", "sparse_deletion_spectrum",
     "summarize_checkpoint_diff", "swiglu_diff_summary", "swiglu_stein_inhibition_scores",
-    "token_subspace_diff",
+    "token_subspace_diff", "diff_mri_predict_capabilities", "nominate_addressable_transport_heads",
+    "predict_cartridge_interference", "score_discovery_radar", "sign_g0_prediction",
 ]

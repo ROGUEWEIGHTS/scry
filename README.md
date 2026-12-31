@@ -4,7 +4,7 @@
 
 `scry` reads raw floating-point `.safetensors` weights (locally or via zero-download HTTP-206 range requests) using gauge-invariant 3D tensor geometry and spectral diagnostics to expose internal circuits, attention symmetry, multimodal vision buses, MTP heads, post-training forensics, LoRA interference, looped-core stability, and multi-bus symmetries — **zero GPU, zero prompts, zero data, zero full checkpoint downloads**.
 
-> **Pointing an AI agent at this repo?** Have it read **[llms.txt](llms.txt)** for a token-efficient technical brief and copy-paste CLI recipes.
+> **Pointing an AI agent at this repo?** Have it read **[llms.txt](llms.txt)** (concise brief) or **[llms-full.txt](llms-full.txt)** (complete CLI & Python API reference).
 
 [![Release](https://img.shields.io/badge/Release-v0.8.0-10b981.svg)](pyproject.toml)
 [![Live Demo](https://img.shields.io/badge/HF%20Space-Live%202--vCPU%20Demo-f59e0b.svg)](https://huggingface.co/spaces/RogueWeights/scry-audit)
@@ -26,10 +26,10 @@
 # Pure-CPU install (Linux / macOS / Windows) — numpy, scipy, safetensors only
 git clone https://github.com/rogueweights/scry.git && cd scry
 pip install -e .
-python -m unittest discover -s tests -q   # 287 pure-CPU tests (~5s)
+python -m unittest discover -s tests -q   # 294 pure-CPU tests (~5s)
 ```
 
-**Try all 6 zero-download `scry-audit` tools directly on CPU (or deploy the free 2-vCPU Gradio app in `space/`):**
+**Try zero-download `scry-audit` tools directly on CPU (plus local `scry-cartridge` & `scry-watch --diff`, or deploy the free 2-vCPU Gradio app in `space/`):**
 
 ```bash
 # 1. Zero-base Mystery Model ID + automatic forensic diff
@@ -148,6 +148,7 @@ python examples/esm2_contact_heads.py
 | **Which attention heads & layers actually drive circuits?** | Gauge-invariant 3D `unit_OV`/`QK` composites (`GL(d_h) × O(D)` invariant to `10⁻¹³`), multi-hop `scry-track`, and quiver path invariants | Blindly isolates retrieval, arithmetic, and push–pull circuit candidates from static weights |
 | **How far can I compress KV cache without breaking retrieval?** | Static retention-cliff head teams & zero-data streaming KV masks (`--policy unit_ov_qk`) | **4.56× smaller 128K KV cache at +30.6% speed** on Qwen4 (`K2/V4+Idx8`) |
 | **Are looped cores, multi-bus `mHC`, and `ReLU²` MLPs healthy?** | `--loop` linearized resolvent holomorphy (`ρ < 1`) & Euler log-det; `--bus-equivariance` $\mathbb{Z}_B / S_B$ irrep dissection; `scry.relu2_gauge_orbit` Noether residuals & $\Phi$-LR compensation | Separates $\mathbb{Z}_4$-rotating `mHC` (`DeepSeek-V4.1`) from split-bus architectures (`Qwen4`, `GLM-5.3`); audits looped cores and training checkpoints (`scry-watch`) strictly on CPU |
+| **Will knowledge cartridges shrink cleanly or collide, and do `G0` weight predictions hold causally?** | `scry-cartridge` 3D SwiGLU Tucker/Atlas shrinkwrap & Regulators, `open_set_router_math` whitened-peeled routing, `scry-watch --diff` differential MRI, and `scry.discovery_trilogy` (`R6`, `R7`, `Exp 1`) | Packs 350M skills `16.4×` (`15.34 MiB`, `3D reg=0.9999`) with `+0.0000%` causal WT2 collateral; `R6` Diff-MRI `AUC=0.667`, `R7` ranks genuine sibling collisions `#1/#2`, and `Exp 1` `G2` head knockouts selectively degrade unelicited copy/gather (`+0.52 / +0.42` NLL) |
 
 ---
 
@@ -207,7 +208,7 @@ scry --model-dir /path/to/hf/snapshot --recurrence --window-size 4 --out /tmp/re
 | `scry-routing` | Two-pass streaming cross-layer routing graph across hybrid architectures |
 | `scry-watch` | Pure-CPU longitudinal training-time geometry MRI (`--once` / `--watch-run` for Loom looped layouts; `--diff` for generic or Loom float safetensors checkpoints) |
 
-- **For AI Agents:** [llms.txt](llms.txt)
+- **For AI Agents:** [llms.txt](llms.txt) · [llms-full.txt](llms-full.txt)
 - **Deep Guides:** [docs/CHECKPOINTS.md](docs/CHECKPOINTS.md) (checkpoint timelines & LoRA diffs) · [docs/LOOPS.md](docs/LOOPS.md) (looped & recurrent cores) · [CHANGELOG.md](CHANGELOG.md)
 - **Operating Limits:** Default scans inspect static floating-point weights only (omitting activations, dynamic gating, runtime norms, and positional attention; packed quantized checkpoints are unsupported). Raw `O_M2`/`Q_M2` are rescaling-sensitive; always pass `--unit-composites` for gauge-invariant scores and validate structural candidates causally.
 - **License:** Apache-2.0 ([LICENSE](LICENSE) · [NOTICE](NOTICE))

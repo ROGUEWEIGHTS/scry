@@ -1,0 +1,86 @@
+# scry v0.8.0 — Complete Agent Reference (`llms-full.txt`)
+
+> Concise brief: `llms.txt` · Showcase: https://rogueweights.com/scry/ · Live 2-vCPU Demo: https://huggingface.co/spaces/RogueWeights/scry-audit
+> Repo: https://github.com/rogueweights/scry · Companion runtime: https://github.com/rogueweights/loom
+> License: Apache-2.0 · Pure CPU (`numpy`, `scipy`, `safetensors`), Python 3.11+ · 294 pure-CPU tests (~5s)
+
+---
+
+## 1. Core Design & Mathematical Invariants
+
+`scry` is a **pure-CPU, zero-data, zero-GPU** 3D tensor-geometry mechanistic interpretability and forensics scanner for floating-point `.safetensors` neural networks (local or streamed via HTTP-206 byte ranges with 0 GB full checkpoint downloads).
+
+### Exact Gauge-Invariance Groups (Verified to `~1e-13` in FP64)
+- **Attention head basis & residual coordinates:** `GL(d_h) x O(D)` via normalized composite operators (`unit_OV`, `CompOVQK`, `ov_factors_from_weights`, `qk_factors_from_weights`). Always pass `--unit-composites` (and `--fold-attn-norms` when Pre-Norm weights are present) to eliminate rescaling confounds.
+- **MLP / SwiGLU neuron gauge:** permutation `P` and per-neuron monomial rescaling (`canonical_balanced_gated_mlp`, `balance_swiglu_for_quant`, `relu2_gauge_orbit`).
+- **Multi-bus & looped cores:** `Z_B / S_B` irrep dissection (`equivariant_bus_decompose`), `GL(D)` word-trace Gram invariants (`word_trace_mri`), and linearized resolvent holomorphy / Euler log-det (`cohomological_spectral`).
+
+### Operating Limits
+- Inspects static floating-point weights only (BF16/F16/F32 safetensors; packed quantized GGUF/AWQ/GPTQ/FP8 weights are unsupported in remote forensics).
+- Structural candidates are fast CPU triage, not substitutes for causal behavioral interventions.
+- High-rank full-parameter backdoors (`erank > 110`) remain spectrally diffuse and still require behavioral red-teaming.
+
+---
+
+## 2. All 8 CLI Entrypoints & Subcommands
+
+| CLI | Purpose | Key Flags / Subcommands |
+|---|---|---|
+| `scry` | Core local 3D scan, KV budget masks, circuits, checkpoint trajectories, looped cores, multi-bus & recurrence audits | `--model-dir`, `--budget`, `--policy unit_ov_qk`, `--unit-composites`, `--fold-attn-norms`, `--require-converged`, `--circuit`, `--checkpoints`, `--loop`, `--bus-equivariance`, `--recurrence --window-size`, `--reuse-only --conjugacy`, `--out` |
+| `scry-audit` | Zero-download HTTP-206 remote HF forensics & cross-modality audits | Subcommands: `diff`, `lineage`, `decode`, `identify [--auto-diff]`, `merge-plan`, `tree`, `kingdom [--group ...]`, `dpo-dial [--out-npz --rank]`. Global options: `--json`, `--quiet`, `--out`, `--revision`. Set `HF_TOKEN` for gated repos. |
+| `scry-cartridge` | Pure-CPU zero-data 3D SwiGLU Knowledge Cartridge anatomy, shrinkwrap presets, and multi-skill library Regulators | `scry-cartridge cart_a.safetensors [cart_b.safetensors ...] [--json] [--out report.json]` (dense BF16/F16/F32 `.safetensors`) |
+| `scry-lora` | Exact `O(r^2 d)` local PEFT & MLX LoRA interference Regulator, principal angles, commutator, and conflict-free merge | `scry-lora lora_a lora_b [--mode gram_schmidt\|subspace_prune] [--json-out report.json]` (pure-CPU BF16/F16/F32) |
+| `scry-watch` | Longitudinal training-time geometry MRI (`--once` / `--watch-run` for Loom looped layouts) and checkpoint-to-checkpoint differential MRI (`--diff` for any two float safetensors checkpoints) | `--once`, `--watch-run`, `--diff ckpt_a.safetensors ckpt_b.safetensors` |
+| `scry-track` | Multi-hop residual subspace tracking seeded from saved scans, heads, or bases | `--model-dir`, `--layer`, `--scan`, `--heads`, `--basis`, `--out` |
+| `scry-hybrid` | Zero-data 3D geometry scan for hybrid Gated DeltaNet + Full Attention architectures | `--model-dir`, `--out` |
+| `scry-routing` | Two-pass streaming cross-layer routing graph across hybrid architectures | `--model-dir`, `--out` |
+
+### Choosing the Right Diff Tool
+- **`scry-audit diff --base A --target B`**: Remote Hugging Face checkpoints over HTTP-206 (0 GB full download), Marchenko–Pastur delta spectra, `lm_head` Gini, and post-training verdict (`SFT`, `GRPO`, merged `LoRA`, `abliteration`).
+- **`scry-watch --diff ckpt_a.safetensors ckpt_b.safetensors`**: Local two-snapshot spectral & organ-level differential MRI (`differential_mri.py`) with gate-geometry alarms and rollback analysis.
+- **`scry --checkpoints base=PATH1 tuned=PATH2 [--include-mlp] --heatmap out.html`**: Multi-snapshot Gaussian-probe trajectory diff (`QK`/`OV`/`MLP` cosine & overlap heatmaps).
+
+---
+
+## 3. Complete Python API Module Map (`src/scry/`, Pure CPU FP64)
+
+### Core 3D Geometry, Gauge Invariants & KV Compression
+- `scry.core`, `scry.metrics`, `scry.gauge_invariants`, `scry.norm_fold`, `scry.anatomy`, `scry.eval_helpers`, `scry.circuit_extras`: 3-way tensor HOSVD, `GL(d_h) x O(D)` composite `OV`/`QK`, norm folding, static cliff teams, KV budget masks.
+- `scry.mlp_gauge`, `scry.swiglu_regime_mri`, `scry.relu2_gauge_orbit`, `scry.quiver_invariants`: SwiGLU monomial balancing, `du_cos` vs `gu_cos` regime classification, cubic `ReLU^2` Noether residuals & functional-LR control, multi-hop quiver path cores.
+- `scry.deletion_geometry`: Stein's Lemma SwiGLU inhibition scores, differential rollback budget audits, magnitude-matched controls, sparse deletion spectra.
+
+### Remote HTTP-206 Forensics, Mind-Reading & Lineage
+- `scry.remote_fetch`: stdlib HTTP-206 `RemoteSafetensors` header/slice streamer + BF16/F16/F32 decoder.
+- `scry.forensics_math`, `scry.forensics_cli`: MP delta spectra, `lm_head` common-mode drift, gauge-invariant lineage fingerprints.
+- `scry.weight_mindread`: dual-side `L0 V -> W_E` trigger & late `U -> W_U` payload decoding (works with 100% frozen `lm_head`).
+- `scry.base_registry`, `scry.phylo_tree`, `scry.merge_oracle`: 14-base gauge-invariant ID index (incl. `Qwen/Qwen4-35B-A3B`), UPGMA phylogenetic DNA trees, pre-download multi-donor stackability oracle.
+- `scry.dpo_dial`, `scry.edge_reversal`: Paper #4 (`10.5281/zenodo.25773228`) rank-`r` reversible DPO diversity dial extraction and cross-stage edge-reversal alignment.
+
+### Blinded Discovery Trilogy (`G0` Static -> `G2` Causal)
+- `scry.discovery_trilogy`:
+  - `diff_mri_predict_capabilities` (`R6`): zero-data capability-drift ranking from gauge-invariant checkpoint diffs (verified `Radar AUC = 0.667` CLEAR on `v1.5 -> v1.6`).
+  - `predict_cartridge_interference` (`R7`): pre-mount 3D SwiGLU cartridge interference predictor (ranks genuine sibling collisions `#1/#2` of 36 pairs; orthogonal activation collisions trigger `F3` honestly).
+  - `nominate_addressable_transport_heads` (`Exp 1`): positive-`OV`-copy-trace head nomination + norm-matched controls (verified selective `+0.519` `L1_copy` / `+0.421` `L3_gather` NLL degradation under `G2` causal knockout).
+  - `score_discovery_radar`, `sign_g0_prediction`: SHA-256 pre-eval manifest signing, ROC-AUC, Spearman rho, and enrichment vs norm controls.
+
+### Cartridges, Open-Set Routing & Differential Training MRI
+- `scry.cartridge_mri`, `scry.cartridge_codec`, `scry.cartridge_cli`: 3D SwiGLU cartridge anatomy, blocked Hadamard products, multi-skill Regulators, Composite-Operator Tucker ALS & Shared-Read Atlas FP64 compression.
+- `scry.router_mri`, `scry.open_set_router_math`: `O(D)`-invariant router bank MRI, whitened-peeled covector energy, shortlist-exclusive novelty gates, neutral-PCA compact keyspaces, finite-`M` multiplicity thresholds.
+- `scry.differential_mri`, `scry.temporal_subspace`, `scry.training_mri`: checkpoint diffs, reversible rollback surgery, exit-vs-core OV timing predictors, exact `2^K` pass Shapley attribution, live training watch.
+
+### Looped Cores, Recurrence, Hybrid & Cross-Modality Architectures
+- `scry.cohomological_spectral`, `scry.bus_equivariance`, `scry.modern_routing`, `scry.qsa_hc_mri`, `scry.mamba2_mri`: resolvent holomorphy (`rho < 1`), Euler log-det, canonical loop height, `Z_B`/`S_B` bus irreps, value residuals, QSA sparse indexers, 4-bus HC, Mamba-2 SSM.
+- `scry.recurrence_ops`, `scry.recurrence_geometry`, `scry.recurrence_scan`, `scry.loom_recurrence_scan`: noncommutative recurrence geometry and 2D `(layer, pass)` knockout sensitivity (`scry --recurrence`).
+- `scry.loop_trajectory`, `scry.loop_dynamics_mri`, `scry.training_clocks_mri`, `scry.head_controls`, `scry.fejer_resonance`, `scry.word_trace_mri`, `scry.attention_reuse_mri`, `scry.gated_swa_mri`, `scry.dflash_mri`.
+- `scry.kingdom_zoo`, `scry.vision_bus`, `scry.dit_bio_mri`, `scry.mtp_mri`: cross-modality attention MRI across 8 modalities (LLM, VLM, Diffusion, Vision SSL/Contrastive, Speech, Time-Series, Robotics VLA, Protein/DNA), zero-image VLM visual cortex tracing, MTP dual-bus geometry.
+
+---
+
+## 4. Verification & Installation
+
+```bash
+git clone https://github.com/rogueweights/scry.git && cd scry
+pip install -e .                         # Pure CPU (numpy, scipy, safetensors)
+pip install -e ".[hf]"                   # Optional: HF tokenizers for lm_head readout
+python -m unittest discover -s tests -q  # 294 pure-CPU tests (~5s)
+```

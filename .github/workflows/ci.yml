@@ -40,6 +40,8 @@ jobs:
           scry-lora --help
           scry-watch --version
           scry-watch --help
+          scry-cartridge --version
+          scry-cartridge --help
 
   unit-tests-hf:
     runs-on: ubuntu-latest

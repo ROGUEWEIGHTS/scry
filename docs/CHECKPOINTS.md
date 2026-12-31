@@ -2,6 +2,8 @@
 
 `scry --checkpoints` tracks how attention (`QK`/`OV`) and optional MLP weight sketches evolve across two or more model snapshots or across a training trajectory.
 
+> **Choosing a diff tool:** Use **`scry --checkpoints`** (this guide) for multi-snapshot Gaussian-probe trajectory heatmaps, **`scry-watch --diff ckpt_a.safetensors ckpt_b.safetensors`** (`scry.differential_mri`) for exact local two-checkpoint organ/spectral diffs & rollback analysis, and **`scry-audit diff --base A --target B`** for zero-download HTTP-206 remote Hugging Face post-training forensics.
+
 ## Usage
 
 Use fresh output paths. Static checkpoint comparisons run on CPU using floating-point safetensors snapshots (or decoder NPZ trajectories with JSON configs).
