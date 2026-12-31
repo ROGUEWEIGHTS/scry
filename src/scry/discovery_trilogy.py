@@ -21,6 +21,15 @@ def sign_g0_prediction(payload: Mapping[str, Any]) -> str:
     return hashlib.sha256(blob).hexdigest()
 
 
+def verify_g0_prediction(manifest: Mapping[str, Any]) -> bool:
+    """Cryptographically verify an embedded `g0_sha256` digest against the manifest payload."""
+    expected = manifest.get("g0_sha256")
+    if not isinstance(expected, str) or len(expected) != 64:
+        return False
+    body = {k: v for k, v in manifest.items() if k != "g0_sha256"}
+    return sign_g0_prediction(body) == expected
+
+
 def _rank_array(x: np.ndarray) -> np.ndarray:
     order = np.argsort(x, kind="mergesort")
     ranks = np.empty_like(order, dtype=np.float64)
@@ -114,21 +123,48 @@ def diff_mri_predict_capabilities(
             idx += 1
 
     group_summary = {g: round(float(np.mean(vs)), 6) if vs else 0.0 for g, vs in group_rel.items()}
-    # Prospective G0 capability-change priors mapped from structural pathways (registered before behavioral eval!)
+    # Integrate GL(d_h)-invariant head operator drift into attention-linked capabilities (Astra P0-5)
+    def _mean_hd(pref: str) -> float:
+        vals = [0.5 * (h["mean_ov_rel_diff"] + h["mean_qk_rel_diff"]) for h in head_drifts if h["block"].startswith(pref)]
+        return float(np.mean(vals)) if vals else 0.0
+
+    hd_core, hd_pre, hd_exit = _mean_hd("core."), _mean_hd("prelude."), _mean_hd("exit_layers.")
+    # Raw parameter-count baseline control per capability pathway
+    param_counts = {
+        g: sum(int(weights_a[k].size) for k in common if (
+            (g == "mem_b" and k.startswith("mem_b."))
+            or (g == "gate" and k.startswith("gate."))
+            or (g == "prelude" and k.startswith("prelude."))
+            or (g == "exit" and k.startswith("exit_layers."))
+            or (g == "core_attn" and k.startswith("core.") and ".attn." in k)
+            or (g == "core_mlp" and k.startswith("core.") and ".mlp." in k)
+        ))
+        for g in ("mem_b", "gate", "prelude", "exit", "core_attn", "core_mlp")
+    }
+    tot_p = max(sum(param_counts.values()), 1)
     cap_priors = {
         "memory_b_natural_prose": round(group_summary["mem_b"], 6),
-        "loop_state_var_shadow": round(0.5 * (group_summary["gate"] + group_summary["core_attn"]), 6),
-        "multihop_reasoning": round(0.5 * (group_summary["core_attn"] + group_summary["core_mlp"]), 6),
-        "readout_formatting": round(group_summary["exit"], 6),
-        "verbatim_copy": round(group_summary["prelude"], 6),
+        "loop_state_var_shadow": round(0.5 * group_summary["gate"] + 0.5 * (hd_core if hd_core > 0 else group_summary["core_attn"]), 6),
+        "multihop_reasoning": round(0.5 * (hd_core if hd_core > 0 else group_summary["core_attn"]) + 0.5 * group_summary["core_mlp"], 6),
+        "readout_formatting": round(0.5 * group_summary["exit"] + 0.5 * (hd_exit if hd_exit > 0 else group_summary["exit"]), 6),
+        "verbatim_copy": round(0.5 * group_summary["prelude"] + 0.5 * (hd_pre if hd_pre > 0 else group_summary["prelude"]), 6),
+    }
+    cap_ctrl = {
+        "memory_b_natural_prose": round(param_counts["mem_b"] / tot_p, 6),
+        "loop_state_var_shadow": round((param_counts["gate"] + param_counts["core_attn"]) / tot_p, 6),
+        "multihop_reasoning": round((param_counts["core_attn"] + param_counts["core_mlp"]) / tot_p, 6),
+        "readout_formatting": round(param_counts["exit"] / tot_p, 6),
+        "verbatim_copy": round(param_counts["prelude"] / tot_p, 6),
     }
     ranking = sorted(cap_priors.items(), key=lambda kv: -kv[1])
     manifest = {
         "evidence_level": "G0_static",
-        "mechanism": "scry_differential_mri_r6",
+        "mechanism": "scry_differential_mri_r6_block_plus_head_op",
         "group_rel_drift": group_summary,
         "head_operator_drifts": head_drifts,
-        "predicted_capability_deltas": [{"capability": c, "g0_prior": s} for c, s in ranking],
+        "predicted_capability_deltas": [
+            {"capability": c, "g0_prior": s, "param_size_control": cap_ctrl[c]} for c, s in ranking
+        ],
     }
     manifest["g0_sha256"] = sign_g0_prediction(manifest)
     return manifest
@@ -323,6 +359,15 @@ def score_discovery_radar(
             ctrl_rho = _spearman_rho(c, y)
 
     f3_trig = bool(auc is not None and (auc < 0.60 or (ctrl_auc is not None and auc <= ctrl_auc)))
+    if auc is None:
+        f3_status = "NOT_EVALUATED"
+    elif f3_trig:
+        f3_status = "TRIGGERED"
+    elif ctrl_auc is None:
+        # Astra P0-5 fix: never issue CLEAR without a matched baseline control!
+        f3_status = "UNCONTROLLED_EXPLORATORY"
+    else:
+        f3_status = "CLEAR"
     return {
         "n": int(p.size),
         "radar_auc": round(auc, 5) if auc is not None else None,
@@ -331,5 +376,5 @@ def score_discovery_radar(
         "enrichment_vs_random": round(enrichment, 4),
         "control_auc": round(ctrl_auc, 5) if ctrl_auc is not None else None,
         "control_rho": round(ctrl_rho, 5) if ctrl_rho is not None else None,
-        "f3_status": "TRIGGERED" if f3_trig else ("CLEAR" if auc is not None else "NOT_EVALUATED"),
+        "f3_status": f3_status,
     }

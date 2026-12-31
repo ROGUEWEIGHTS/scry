@@ -13,6 +13,7 @@ from scry.discovery_trilogy import (
     nominate_addressable_transport_heads,
     predict_cartridge_interference,
     score_discovery_radar,
+    verify_g0_prediction,
 )
 
 
@@ -84,8 +85,16 @@ class TestDiscoveryTrilogy(unittest.TestCase):
         good = score_discovery_radar([0.9, 0.8, 0.2, 0.1], [0.5, 0.4, 0.05, 0.0], control_scores=[0.1, 0.9, 0.8, 0.2], top_k=2)
         self.assertEqual(good["radar_auc"], 1.0)
         self.assertEqual(good["f3_status"], "CLEAR")
+        # Astra P0-5: uncontrolled good AUC must never claim CLEAR
+        unctrl = score_discovery_radar([0.9, 0.8, 0.2, 0.1], [0.5, 0.4, 0.05, 0.0], top_k=2)
+        self.assertEqual(unctrl["f3_status"], "UNCONTROLLED_EXPLORATORY")
         bad = score_discovery_radar([0.1, 0.2, 0.8, 0.9], [0.5, 0.4, 0.05, 0.0], top_k=2)
         self.assertEqual(bad["f3_status"], "TRIGGERED")
+        w = _synthetic_loom_weights(seed=7)
+        nom = nominate_addressable_transport_heads(w, n_heads=4, n_kv_heads=2, top_k=2)
+        self.assertTrue(verify_g0_prediction(nom))
+        tampered = dict(nom, n_heads_scanned=999)
+        self.assertFalse(verify_g0_prediction(tampered))
 
 
 if __name__ == "__main__":
