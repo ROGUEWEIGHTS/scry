@@ -161,6 +161,17 @@ class TestAttentionReuseMRI(unittest.TestCase):
         self.assertFalse(ev["matched_plain_core3_vs_core1"]["a_more_tolerant"])
         self.assertAlmostEqual(ev["spearman_with_error"]["neg_rope_excess"], 0.8, places=4)
 
+        # P1-09: underflow-safe exact attention reference when anchor p0 underflows
+        q0_u = np.array([[1.0]], dtype=np.float64)
+        q1_u = np.array([[-1.0]], dtype=np.float64)
+        k_u = np.array([[[0.0], [-1000.0]]], dtype=np.float64)
+        v_u = np.array([[[1.0], [2.0]]], dtype=np.float64)
+        res_u = analyze_chunk_reuse_step(q0_u, q1_u, k_u, v_u, [(0, 2)])
+        self.assertAlmostEqual(res_u["rel_err_frozen"], 0.5, places=6)
+        # P1-10: empty distant + None near returns zeros cleanly
+        y_empty = recombine_exact_chunks(np.ones((2, 4)), np.zeros((2, 0, 4)), np.zeros((2, 0, 6)), [])
+        self.assertEqual(y_empty.shape, (2, 6))
+
 
 if __name__ == "__main__":
     unittest.main()

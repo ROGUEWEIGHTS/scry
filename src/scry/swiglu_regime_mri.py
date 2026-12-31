@@ -14,11 +14,14 @@ def classify_swiglu_regime(
     du_cos_mean: float,
     du_pos_frac: float,
     du_strong_neg_frac: float,
+    *,
+    gu_abs_cos_mean: float | None = None,
 ) -> str:
-    """Classify a SwiGLU block into its functional geometric regime from (gu_cos, du_cos)."""
-    if gu_cos_mean >= 0.40:
+    """Classify a SwiGLU block into its functional geometric regime from gauge-invariant (|gu_cos|, du_cos)."""
+    gu_mag = abs(gu_cos_mean) if gu_abs_cos_mean is None else float(gu_abs_cos_mean)
+    if gu_mag >= 0.40:
         return "compiled_cartridge"
-    if abs(gu_cos_mean) < 0.25 and du_cos_mean >= 0.15 and du_pos_frac >= 0.70:
+    if gu_mag < 0.25 and du_cos_mean >= 0.15 and du_pos_frac >= 0.70:
         return "positive_metric_amplifier"
     if du_cos_mean <= -0.02 or (du_strong_neg_frac >= 0.20 and du_cos_mean < 0.05):
         return "exit_inhibitor"
@@ -57,23 +60,26 @@ def analyze_swiglu_regime(
     ng = np.linalg.norm(wg, axis=1)
     nu = np.linalg.norm(wu, axis=1)
     nd = np.linalg.norm(wd, axis=0)
-    gu = np.sum(wg * wu, axis=1) / (ng * nu + 1e-12)
-    du = np.sum(wd.T * wu, axis=1) / (nd * nu + 1e-12)
-    dg = np.sum(wd.T * wg, axis=1) / (nd * ng + 1e-12)
+    # Guarded exact normalization preserves arbitrary nonzero (u -> a*u, d -> d/a) gauges (P1-R3)
+    p_gu, p_du, p_dg = ng * nu, nd * nu, nd * ng
+    gu = np.where(p_gu > 0.0, np.clip(np.sum(wg * wu, axis=1) / np.where(p_gu > 0.0, p_gu, 1.0), -1.0, 1.0), 0.0)
+    du = np.where(p_du > 0.0, np.clip(np.sum(wd.T * wu, axis=1) / np.where(p_du > 0.0, p_du, 1.0), -1.0, 1.0), 0.0)
+    dg = np.where(p_dg > 0.0, np.clip(np.sum(wd.T * wg, axis=1) / np.where(p_dg > 0.0, p_dg, 1.0), -1.0, 1.0), 0.0)
 
     # Trilinear energy weight ||g_i|| * ||u_i|| * ||d_i|| is invariant to (u_i -> a*u_i, d_i -> d_i/a)
-    energy = ng * nu * nd
-    e_sum = max(float(np.sum(energy)), 1e-30)
-    du_w = float(np.sum(energy * du) / e_sum)
-    gu_w = float(np.sum(energy * gu) / e_sum)
+    energy = ng * p_du
+    e_sum = float(np.sum(energy))
+    du_w = float(np.sum(energy * du) / e_sum) if e_sum > 0.0 else 0.0
+    gu_w = float(np.sum(energy * gu) / e_sum) if e_sum > 0.0 else 0.0
 
     du_mean = float(np.mean(du))
     gu_mean = float(np.mean(gu))
+    gu_abs_mean = float(np.mean(np.abs(gu)))
     dg_mean = float(np.mean(dg))
     du_pos_frac = float(np.mean(du > 0.0))
     du_strong_pos = float(np.mean(du > strong_threshold))
     du_strong_neg = float(np.mean(du < -strong_threshold))
-    regime = classify_swiglu_regime(gu_mean, du_mean, du_pos_frac, du_strong_neg)
+    regime = classify_swiglu_regime(gu_mean, du_mean, du_pos_frac, du_strong_neg, gu_abs_cos_mean=gu_abs_mean)
 
     return {
         "d_model": int(d_model),
@@ -88,11 +94,12 @@ def analyze_swiglu_regime(
         "du_strong_pos_frac": round(du_strong_pos, 5),
         "du_strong_neg_frac": round(du_strong_neg, 5),
         "gu_cos_mean": round(gu_mean, 5),
+        "gu_abs_cos_mean": round(gu_abs_mean, 5),
         "gu_cos_weighted": round(gu_w, 5),
         "gu_pos_frac": round(float(np.mean(gu > 0.0)), 5),
         "dg_cos_mean": round(dg_mean, 5),
-        "wd_wu_ratio_median": round(float(np.median(nd / np.maximum(nu, 1e-12))), 4),
-        "wg_wu_ratio_median": round(float(np.median(ng / np.maximum(nu, 1e-12))), 4),
+        "wd_wu_ratio_median": round(float(np.median(nd / np.maximum(nu, 1e-300))), 4),
+        "wg_wu_ratio_median": round(float(np.median(ng / np.maximum(nu, 1e-300))), 4),
     }
 
 

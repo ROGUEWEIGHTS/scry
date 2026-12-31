@@ -84,6 +84,15 @@ def _head_qk_stats(q_h: np.ndarray, k_h: np.ndarray) -> dict[str, float]:
     }
 
 
+def _top_svdvals(mat: np.ndarray, rank: int, seed: int) -> np.ndarray:
+    """Exact singular values up to min(shape)<=256; randomized SVD approximation for larger shapes."""
+    r = min(int(rank), mat.shape[0], mat.shape[1])
+    if min(mat.shape) <= 256:
+        return np.linalg.svd(mat, compute_uv=False)[:r]
+    _, s, _ = randomized_svd(mat, rank=r, n_iter=2, seed=seed)
+    return s
+
+
 def _row_subspace_cos(a: np.ndarray, b: np.ndarray, rank: int = 32) -> dict[str, float]:
     ua = top_basis(a, rank=min(rank, a.shape[0], a.shape[1]), side="right")
     ub = top_basis(b, rank=min(rank, b.shape[0], b.shape[1]), side="right")
@@ -116,10 +125,14 @@ def analyze_gated_attn_layer(
         raise ValueError(f"Expected wq shape {(d_attn, d_model)}, got {wq64.shape}")
     if wk64.shape[1] != d_model or wv64.shape != wk64.shape:
         raise ValueError(f"Incompatible wk/wv shapes {wk64.shape}, {wv64.shape} for d_model={d_model}")
+    if int(head_dim) < 1 or d_attn < int(head_dim) or wk64.shape[0] < int(head_dim):
+        raise ValueError(f"Invalid head_dim={head_dim} for d_attn={d_attn}, d_kv={wk64.shape[0]}")
     if d_attn % head_dim != 0 or wk64.shape[0] % head_dim != 0:
         raise ValueError(f"head_dim={head_dim} must divide d_attn={d_attn} and d_kv={wk64.shape[0]}")
 
     n_heads, n_kv = d_attn // head_dim, wk64.shape[0] // head_dim
+    if n_kv < 1 or n_heads % n_kv != 0:
+        raise ValueError(f"n_kv={n_kv} must evenly divide n_heads={n_heads}")
     rep = n_heads // n_kv
     g_pre = np.ones((d_model,), dtype=np.float64) if pre_norm is None else np.asarray(pre_norm, dtype=np.float64).reshape(-1)
     g_post = np.ones((d_model,), dtype=np.float64) if post_norm is None else np.asarray(post_norm, dtype=np.float64).reshape(-1)
@@ -148,8 +161,12 @@ def analyze_gated_attn_layer(
         qk_trs.append(qk["tr_norm"])
         qk_syms.append(qk["sym_frac"])
         qk_eranks.append(qk["erank"])
-        q_o, _ = np.linalg.qr(oh_all[:, h, :], mode="reduced")
-        head_o_bases.append(q_o)
+        o_h = oh_all[:, h, :]
+        if float(np.linalg.norm(o_h)) > 0.0:
+            q_o, _ = np.linalg.qr(o_h, mode="reduced")
+            head_o_bases.append(q_o)
+        else:
+            head_o_bases.append(np.zeros((d_model, 0), dtype=np.float64))
 
     group_o_overlaps, group_sign_splits, group_tr_stds = [], [], []
     for g in range(n_kv):
@@ -162,8 +179,10 @@ def analyze_gated_attn_layer(
                 float(np.sqrt(np.sum((head_o_bases[i].T @ head_o_bases[j]) ** 2) / head_dim))
                 for i in range(h0, h1)
                 for j in range(i + 1, h1)
+                if head_o_bases[i].shape[1] > 0 and head_o_bases[j].shape[1] > 0
             ]
-            group_o_overlaps.append(float(np.mean(overlaps)))
+            if overlaps:
+                group_o_overlaps.append(float(np.mean(overlaps)))
 
     gate_info: dict[str, Any] = {}
     wg_f = None
@@ -172,7 +191,7 @@ def analyze_gated_attn_layer(
         if wg64.shape != (d_attn, d_model):
             raise ValueError(f"Expected w_gate shape {(d_attn, d_model)}, got {wg64.shape}")
         wg_f = wg64 * g_pre[None, :]
-        _, s_g, _ = randomized_svd(wg_f, rank=min(svd_rank, d_attn, d_model), n_iter=2, seed=seed)
+        s_g = _top_svdvals(wg_f, min(svd_rank, d_attn, d_model), seed)
         g_fro2 = float(np.sum(wg_f * wg_f))
         head_g_fros = [float(np.linalg.norm(wg_f[h * head_dim : (h + 1) * head_dim])) for h in range(n_heads)]
         ch_g_norm = np.linalg.norm(wg_f, axis=1)
@@ -256,7 +275,7 @@ def analyze_postnorm_swiglu_layer(
     dg_cos = np.sum(wd_f.T * wg_f, axis=1) / (nd * ng + 1e-12)
     ratio_du, ratio_gu = nd / np.maximum(nu, 1e-12), ng / np.maximum(nu, 1e-12)
 
-    _, sd, _ = randomized_svd(wd_f, rank=min(svd_rank, d_model, d_ff), n_iter=2, seed=seed)
+    sd = _top_svdvals(wd_f, min(svd_rank, d_model, d_ff), seed)
     wd_fro2 = float(np.sum(wd_f * wd_f))
     base_enr = (
         {

@@ -46,7 +46,7 @@ class TestOpenSetRouterMath(unittest.TestCase):
         h_test = rng.standard_normal((12, d)) * scales[None, :]
         e1 = covector_whitened_energy(h_test, p, w1["inv_chol"], w1["proj_mean"])
         e2 = covector_whitened_energy(h_test, p_t, w2["inv_chol"], w2["proj_mean"])
-        self.assertLess(float(np.max(np.abs(e1 - e2))), 1e-3)
+        self.assertLess(float(np.max(np.abs(e1 - e2))), 1e-11)
         self.assertEqual(w1["packed_fp16_bytes"], (r * (r + 1) // 2 + r) * 2)
 
     def test_pairwise_residual_rerank_separates_shared_family_signal(self) -> None:
@@ -142,6 +142,26 @@ class TestOpenSetRouterMath(unittest.TestCase):
         k_exp = build_compact_pca_keys(u_exp, ks["u_pca"], ks["lam_pca"], r_key=r_key)
         self.assertEqual(k_exp.shape, (d_key, r_key))
         self.assertLess(float(np.max(np.abs(k_exp.T @ k_exp - np.eye(r_key)))), 1e-5)
+
+        # P0-10 & P1-R5: zero core, zero PCA key, and 1e-12 scaled read basis handled cleanly
+        e2 = np.zeros((4, 1), dtype=np.float64)
+        e2[1, 0] = 1.0
+        pw_zero = peeled_whitened_basis(e2, np.eye(4), e2)
+        self.assertEqual(pw_zero["rank_kept"], 0)
+        self.assertEqual(pw_zero["q_peeled"].shape, (4, 0))
+        pw_tiny = peeled_whitened_basis(1e-12 * e2, np.eye(4), np.zeros((4, 0)))
+        self.assertEqual(pw_tiny["rank_kept"], 1)
+        p_zcore = build_whitened_peeled_projector(np.zeros((4, 1)), np.eye(4))
+        self.assertEqual(p_zcore["q_b"].shape, (4, 0))
+        self.assertEqual(build_compact_pca_keys(np.zeros((4, 4)), np.eye(4), np.ones(4), r_key=2).shape, (4, 0))
+        nov_zero = shortlist_exclusive_novelty(np.ones((2, 4)), pw_zero["q_peeled"], [])
+        self.assertEqual(nov_zero["s_excl_wh"], 0.0)
+        # P1-15: extreme multiplicity bonferroni doesn't round to 1.0, species budget validated, empty cal rejected
+        self.assertGreater(multiplicity_threshold_z(10**9, alpha=1e-9, mode="bonferroni"), 8.0)
+        with self.assertRaises(ValueError):
+            species_thresholds_z({"a": 2, "b": 2}, {"a": 0.06, "b": 0.06}, total_alpha=0.10)
+        with self.assertRaises(ValueError):
+            update_library_null_max(None, np.array([]))
 
 
 if __name__ == "__main__":

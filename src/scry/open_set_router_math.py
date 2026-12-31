@@ -32,17 +32,26 @@ def normal_ppf(p: float) -> float:
 
 
 def multiplicity_threshold_z(n_experts: int, alpha: float = 0.05, *, mode: str = "bonferroni") -> float:
-    """Exact finite-M NULL threshold tau(M, alpha) controlling library-wide neutral false activation."""
-    m = max(1, int(n_experts))
-    a = min(max(float(alpha), 1e-9), 0.999999)
+    """Finite-M NULL threshold tau(M, alpha) for standard-normal calibrated scores.
+
+    Assumptions by mode: `bonferroni` (union bound, valid under arbitrary dependence),
+    `sidak` (exact under independence/PRDS), `gumbel` (asymptotic Gaussian extreme-value approximation).
+    """
+    m = int(n_experts)
+    if m < 1:
+        raise ValueError(f"n_experts must be >= 1, got {n_experts}")
+    a = float(alpha)
+    if not (0.0 < a < 1.0):
+        raise ValueError(f"alpha must lie strictly in (0, 1), got {alpha}")
     if mode == "bonferroni":
-        return normal_ppf(1.0 - a / float(m))
+        # Use symmetry Phi^{-1}(1 - p) = -Phi^{-1}(p) to avoid float64 rounding to 1.0 for tiny a/m
+        return -normal_ppf(a / float(m))
     if mode == "sidak":
-        p_each = (1.0 - a) ** (1.0 / float(m))
-        return normal_ppf(min(max(p_each, 1e-12), 1.0 - 1e-12))
+        p_tail = -math.expm1(math.log1p(-a) / float(m))
+        return -normal_ppf(min(max(p_tail, 1e-300), 1.0 - 1e-15))
     if mode == "gumbel":
         if m == 1:
-            return normal_ppf(1.0 - a)
+            return -normal_ppf(a)
         lm = math.log(float(m))
         bm = math.sqrt(2.0 * lm) - (math.log(max(lm, 1e-6)) + math.log(4.0 * math.pi)) / (2.0 * math.sqrt(2.0 * lm))
         return bm + (-math.log(-math.log(1.0 - a))) / math.sqrt(2.0 * lm)
@@ -54,22 +63,25 @@ def species_thresholds_z(
     species_alphas: Mapping[str, float],
     *,
     mode: str = "bonferroni",
+    total_alpha: float | None = None,
 ) -> dict[str, float]:
-    """Compute per-species multiplicity-safe NULL thresholds tau_g(M_g, alpha_g) with sum_g alpha_g <= alpha."""
+    """Compute per-species multiplicity thresholds tau_g(M_g, alpha_g), validating alpha_g in (0,1) and optional total budget."""
     out: dict[str, float] = {}
+    alpha_sum = 0.0
     for sp, cnt in species_counts.items():
         if int(cnt) <= 0:
             continue
-        out[str(sp)] = multiplicity_threshold_z(int(cnt), float(species_alphas.get(sp, 0.02)), mode=mode)
+        ag = float(species_alphas.get(sp, 0.02))
+        if not (0.0 < ag < 1.0):
+            raise ValueError(f"species_alphas[{sp!r}] must lie in (0, 1), got {ag}")
+        alpha_sum += ag
+        out[str(sp)] = multiplicity_threshold_z(int(cnt), ag, mode=mode)
+    if total_alpha is not None and alpha_sum > float(total_alpha) + 1e-12:
+        raise ValueError(f"Sum of active species alphas ({alpha_sum:.6g}) exceeds total_alpha ({total_alpha})")
     return out
 
 
-def fit_neutral_covariance(
-    neutral_states: np.ndarray,
-    *,
-    shrinkage: float = 0.05,
-    pca_rank: int | None = None,
-) -> dict[str, Any]:
+def fit_neutral_covariance(neutral_states: np.ndarray, *, shrinkage: float = 0.05, pca_rank: int | None = None) -> dict[str, Any]:
     """Fit regularized neutral-English mean & covariance Sigma_lambda = (1-lam) Sigma + lam * (tr/D) I."""
     x = np.asarray(neutral_states, dtype=np.float64)
     if x.ndim != 2 or x.shape[0] < 2:
@@ -78,48 +90,30 @@ def fit_neutral_covariance(
     mu = np.mean(x, axis=0)
     xc = x - mu[None, :]
     cov = (xc.T @ xc) / float(max(n - 1, 1))
-    tr_d = float(np.trace(cov)) / float(d)
-    lam = min(max(float(shrinkage), 1e-4), 0.99)
+    tr_d, lam = float(np.trace(cov)) / float(d), min(max(float(shrinkage), 1e-4), 0.99)
     cov_reg = (1.0 - lam) * cov + lam * tr_d * np.eye(d, dtype=np.float64)
-    out: dict[str, Any] = {
-        "mean": mu,
-        "cov": cov_reg,
-        "shrinkage": lam,
-        "trace_per_dim": tr_d,
-        "n_tokens": n,
-        "d_model": d,
-    }
+    out: dict[str, Any] = {"mean": mu, "cov": cov_reg, "shrinkage": lam, "trace_per_dim": tr_d, "n_tokens": n, "d_model": d}
     if pca_rank is not None:
         ev, evec = np.linalg.eigh(0.5 * (cov_reg + cov_reg.T))
         order = np.argsort(-ev)
         k = min(int(pca_rank), d)
-        out["top_eigvals"] = ev[order[:k]]
-        out["top_eigvecs"] = evec[:, order[:k]]
-        out["tail_eigval"] = float(np.mean(ev[order[k:]])) if k < d else float(ev[order[-1]])
+        out.update({"top_eigvals": ev[order[:k]], "top_eigvecs": evec[:, order[:k]], "tail_eigval": float(np.mean(ev[order[k:]])) if k < d else float(ev[order[-1]])})
     return out
 
 
-def build_covector_whitener(
-    read_basis: np.ndarray,
-    neutral_mean: np.ndarray,
-    neutral_cov: np.ndarray,
-    *,
-    jitter: float = 0.0,
-) -> dict[str, Any]:
-    """Build exact gauge-invariant covector whitener for read matrix P (D, r).
+def build_covector_whitener(read_basis: np.ndarray, neutral_mean: np.ndarray, neutral_cov: np.ndarray, *, jitter: float = 0.0) -> dict[str, Any]:
+    """Build covector whitener for read matrix P (D, r).
 
-    For `a = P^T (h - mu)` and `K = P^T Sigma_lambda P`, `E(h) = a^T K^{-1} a = ||L^{-1} a||^2`
-    is strictly invariant to any invertible change of basis `P -> P A` inside the read space!
+    For `jitter=0.0` and full-column-rank `P`, `E(h) = a^T (P^T Sigma P)^{-1} a` is exact GL(r) basis-gauge invariant;
+    positive `jitter` adds coordinate regularization `jitter * mean(diag(K)) * I` for ill-conditioned inputs.
     """
     p = np.asarray(read_basis, dtype=np.float64)
     if p.ndim != 2:
         raise ValueError(f"Expected 2D read_basis (D, r), got {p.shape}")
     d, r = p.shape
-    mu = np.asarray(neutral_mean, dtype=np.float64).reshape(d)
-    sig = np.asarray(neutral_cov, dtype=np.float64)
+    mu, sig = np.asarray(neutral_mean, dtype=np.float64).reshape(d), np.asarray(neutral_cov, dtype=np.float64)
     if sig.shape != (d, d):
         raise ValueError(f"neutral_cov shape {sig.shape} != ({d}, {d})")
-
     k_mat = p.T @ sig @ p
     k_sym = 0.5 * (k_mat + k_mat.T)
     diag_scale = max(float(np.mean(np.diag(k_sym))), 1e-12)
@@ -129,27 +123,16 @@ def build_covector_whitener(
     except np.linalg.LinAlgError:
         k_reg = k_sym + max(float(jitter), 1e-8) * diag_scale * np.eye(r, dtype=np.float64)
         chol = np.linalg.cholesky(k_reg)
-    inv_chol = np.linalg.solve(chol, np.eye(r, dtype=np.float64))  # L^{-1}, lower triangular!
-    proj_mean = p.T @ mu
     return {
-        "inv_chol": inv_chol,
-        "proj_mean": proj_mean,
-        "rank": r,
-        "packed_fp16_bytes": int((r * (r + 1) // 2 + r) * 2),
-        "cond_k": round(float(np.linalg.cond(k_reg)), 3),
+        "inv_chol": np.linalg.solve(chol, np.eye(r, dtype=np.float64)), "proj_mean": p.T @ mu,
+        "rank": r, "packed_fp16_bytes": int((r * (r + 1) // 2 + r) * 2), "cond_k": round(float(np.linalg.cond(k_reg)), 3),
     }
 
 
-def covector_whitened_energy(
-    states: np.ndarray,
-    read_basis: np.ndarray,
-    inv_chol: np.ndarray,
-    proj_mean: np.ndarray,
-) -> np.ndarray:
+def covector_whitened_energy(states: np.ndarray, read_basis: np.ndarray, inv_chol: np.ndarray, proj_mean: np.ndarray) -> np.ndarray:
     """Compute exact per-token standardized covector energy E(h_t) = ||L^{-1}(P^T h_t - m_p)||^2."""
     h = np.asarray(states, dtype=np.float64)
-    if h.ndim == 1:
-        h = h[None, :]
+    h = h[None, :] if h.ndim == 1 else h
     a = (h @ np.asarray(read_basis, dtype=np.float64)) - np.asarray(proj_mean, dtype=np.float64)[None, :]
     w = a @ np.asarray(inv_chol, dtype=np.float64).T
     return np.sum(w * w, axis=1)
@@ -247,9 +230,16 @@ def update_library_null_max(
 ) -> tuple[np.ndarray, float]:
     """O(n_cal) hot-plug empirical library-maximum tracker: m_j' = max(m_j, S_new(x_j))."""
     s_new = np.asarray(new_expert_cal_scores, dtype=np.float64).reshape(-1)
-    updated = s_new.copy() if running_max is None else np.maximum(np.asarray(running_max, dtype=np.float64), s_new)
+    if s_new.size == 0:
+        raise ValueError("new_expert_cal_scores must be non-empty")
+    if running_max is not None:
+        rm = np.asarray(running_max, dtype=np.float64).reshape(-1)
+        if rm.shape != s_new.shape:
+            raise ValueError(f"running_max length {rm.size} != new_expert_cal_scores length {s_new.size}")
+        updated = np.maximum(rm, s_new)
+    else:
+        updated = s_new.copy()
     q_lvl = min(max(1.0 - float(alpha), 0.0), 1.0)
-    # Conservative order statistic ceil((1-alpha)*(n+1))/n
     n = updated.size
     idx = min(n - 1, max(0, int(math.ceil(q_lvl * (n + 1))) - 1))
     thr = float(np.sort(updated)[idx])
@@ -257,38 +247,43 @@ def update_library_null_max(
 
 
 def build_whitened_peeled_projector(b_core: np.ndarray, neutral_cov: np.ndarray) -> dict[str, Any]:
-    """Build consistent whitened-peeled core coordinates: Q_B = orth(Sigma^{1/2} B_core), P = I - Q_B Q_B^T."""
+    """Build consistent whitened-peeled core coordinates using rank-revealing SVD: Q_B = orth(Sigma^{1/2} B_core)."""
     b = np.asarray(b_core, dtype=np.float64)
     sig = np.asarray(neutral_cov, dtype=np.float64)
-    d, rb = b.shape
+    d = int(b.shape[0])
     ev, evec = np.linalg.eigh(0.5 * (sig + sig.T))
     ev = np.maximum(ev, 1e-12)
     sqrt_cov = (evec * np.sqrt(ev)[None, :]) @ evec.T
     inv_sqrt_cov = (evec / np.sqrt(ev)[None, :]) @ evec.T
-    q_b, _ = np.linalg.qr(sqrt_cov @ b)
+    u_b, s_b, _ = np.linalg.svd(sqrt_cov @ b, full_matrices=False) if b.shape[1] > 0 else (np.zeros((d, 0)), np.zeros((0,)), None)
+    r_b = int(np.sum(s_b > 1e-10 * float(s_b[0]))) if (s_b.size and s_b[0] > 0.0) else 0
+    q_b = np.ascontiguousarray(u_b[:, :r_b]) if r_b > 0 else np.zeros((d, 0), dtype=np.float64)
     return {
-        "sqrt_cov": sqrt_cov,
-        "inv_sqrt_cov": inv_sqrt_cov,
-        "q_b": q_b,
-        "d_model": d,
-        "r_core": rb,
-        "d_peel": max(1, d - rb),
+        "sqrt_cov": sqrt_cov, "inv_sqrt_cov": inv_sqrt_cov, "q_b": q_b,
+        "d_model": d, "r_core": r_b, "d_peel": max(1, d - r_b),
     }
 
 
 def peeled_whitened_basis(read_basis: np.ndarray, sqrt_cov: np.ndarray, q_b: np.ndarray) -> dict[str, Any]:
-    """Map read basis U_i into consistent whitened-peeled space Q~_i = orth((I - Q_B Q_B^T) Sigma^{1/2} U_i)."""
+    """Map read basis U_i into consistent whitened-peeled space Q~_i = orth((I - Q_B Q_B^T) Sigma^{1/2} U_i).
+
+    Scale-invariant for arbitrary nonzero U_i scaling; preserves `rank_kept == 0` when U_i lies in core.
+    """
     u = np.asarray(read_basis, dtype=np.float64)
     w_raw = sqrt_cov @ u
-    q_raw, _ = np.linalg.qr(w_raw)
-    leak = float(np.sum((q_b.T @ q_raw) ** 2)) / max(int(q_raw.shape[1]), 1)
-    w_peel = w_raw - q_b @ (q_b.T @ w_raw)
+    u_raw, s_raw, _ = np.linalg.svd(w_raw, full_matrices=False) if w_raw.shape[1] > 0 else (np.zeros((w_raw.shape[0], 0)), np.zeros((0,)), None)
+    r_raw = int(np.sum(s_raw > 1e-10 * float(s_raw[0]))) if (s_raw.size and s_raw[0] > 0.0) else 0
+    if r_raw == 0:
+        return {"q_peeled": np.zeros((w_raw.shape[0], 0), dtype=np.float64), "core_leakage_frac": 0.0, "rank_kept": 0}
+    q_raw = u_raw[:, :r_raw]
+    leak = float(np.sum((q_b.T @ q_raw) ** 2)) / float(r_raw) if q_b.shape[1] > 0 else 0.0
+    w_peel = (w_raw - q_b @ (q_b.T @ w_raw)) if q_b.shape[1] > 0 else w_raw
     u_svd, s_svd, _ = np.linalg.svd(w_peel, full_matrices=False)
-    r_keep = int(np.sum(s_svd > 1e-10 * max(float(s_svd[0]), 1.0))) if s_svd.size else 0
+    r_keep = int(np.sum(s_svd > 1e-10 * float(s_raw[0]))) if s_svd.size else 0
     return {
-        "q_peeled": u_svd[:, : max(1, r_keep)],
-        "core_leakage_frac": round(leak, 6),
-        "rank_kept": max(1, r_keep),
+        "q_peeled": np.ascontiguousarray(u_svd[:, :r_keep]) if r_keep > 0 else np.zeros((w_raw.shape[0], 0), dtype=np.float64),
+        "core_leakage_frac": round(float(np.clip(leak, 0.0, 1.0)), 6),
+        "rank_kept": r_keep,
     }
 
 
@@ -301,15 +296,13 @@ def shortlist_exclusive_novelty(
     mode: str = "soft",
     trace_floor: float = 0.5,
 ) -> dict[str, float]:
-    """Compute Stage-2 O(1) shortlist-exclusive novelty metrics in consistent whitened-peeled coordinates.
-
-    Returns Wilson-Hilferty exclusive z-score `s_excl_wh`, peeled concentration `conc_peel` in [0, 1],
-    Rayleigh-scaled `s_excl_wh_c05`, and Astra's normalized exclusive Rayleigh quotient `norm_excl_rayleigh`.
-    """
+    """Compute Stage-2 O(1) shortlist-exclusive novelty metrics in consistent whitened-peeled coordinates."""
     z = np.asarray(z_peeled, dtype=np.float64)
     if z.ndim == 1:
         z = z[None, :]
     qw = np.asarray(q_winner, dtype=np.float64)
+    if qw.ndim != 2 or qw.shape[1] == 0:
+        return {"tr_a": 0.0, "eff_df": 0.0, "conc_peel": 0.0, "s_excl_wh": 0.0, "s_excl_wh_c05": 0.0, "norm_excl_rayleigh": 0.0}
     d_eff = int(d_peel) if d_peel is not None else int(z.shape[1])
     e_peel_tot = float(np.sum(z * z))
     e_win_tok = np.sum((z @ qw) ** 2, axis=1)
@@ -380,11 +373,14 @@ def fit_neutral_pca_keyspace(neutral_cov: np.ndarray, b_core: np.ndarray, *, d_k
 
 
 def build_compact_pca_keys(read_basis: np.ndarray, u_pca: np.ndarray, lam_pca: np.ndarray, *, r_key: int = 8) -> np.ndarray:
-    """Build library-independent compact subspace keys K_i (d_key, r_key) in whitened neutral-PCA space."""
+    """Build library-independent compact subspace keys K_i (d_key, r_eff) in whitened neutral-PCA space."""
     p = np.asarray(read_basis, dtype=np.float64)
     u = np.asarray(u_pca, dtype=np.float64)
     lam = np.maximum(np.asarray(lam_pca, dtype=np.float64).reshape(-1), 1e-12)
+    if p.shape[1] == 0 or u.shape[1] == 0:
+        return np.zeros((u.shape[1], 0), dtype=np.float32)
     proj = np.sqrt(lam)[:, None] * (u.T @ p)
-    uk, _, _ = np.linalg.svd(proj, full_matrices=False)
-    rk = min(int(r_key), int(uk.shape[1]))
-    return np.ascontiguousarray(uk[:, :rk], dtype=np.float32)
+    uk, sk, _ = np.linalg.svd(proj, full_matrices=False)
+    nr = int(np.sum(sk > 1e-10 * float(sk[0]))) if (sk.size and sk[0] > 0.0) else 0
+    rk = min(max(0, int(r_key)), nr, int(uk.shape[1]))
+    return np.ascontiguousarray(uk[:, :rk], dtype=np.float32) if rk > 0 else np.zeros((u.shape[1], 0), dtype=np.float32)

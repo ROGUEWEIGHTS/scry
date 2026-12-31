@@ -85,6 +85,15 @@ class TestRouterMri(unittest.TestCase):
         self.assertEqual(aud["top1_acc"], 1.0)
         self.assertEqual(aud["domain_vs_null_auroc"], 1.0)
 
+        # P1-11: bias alignment stays <= 1.0 even with a zero column in M_r
+        r_mat = np.eye(4, 4)
+        mr_z = np.column_stack([np.array([1.0, -1.0, 1.0, -1.0]), np.zeros(4)])
+        hc = analyze_hermit_router_coupling(r_mat, mr_z, router_bias=np.array([1.0, -1.0, 1.0, -1.0]))
+        self.assertLessEqual(hc["core_router_bias_align_max_abs"], 1.0 + 1e-12)
+        # P1-12: identical cartridges have 0 private read overlap (not fabricated null-space overlap)
+        g_dup = analyze_cartridge_router_geometry({"a": carts["skill_0"], "b": carts["skill_0"]}, sig_rank=4)
+        self.assertEqual(g_dup["private_read_off_max"], 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

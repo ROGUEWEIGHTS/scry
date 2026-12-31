@@ -16,6 +16,8 @@ def _normal_cdf(x: float) -> float:
 
 def _exact_svdvals_fast(mat: np.ndarray) -> np.ndarray:
     m, n = mat.shape
+    if min(m, n) <= 256:
+        return np.linalg.svd(mat, compute_uv=False)
     gram = (mat @ mat.T) if m <= n else (mat.T @ mat)
     gram = 0.5 * (gram + gram.T)
     ev = np.linalg.eigvalsh(gram)
@@ -24,8 +26,10 @@ def _exact_svdvals_fast(mat: np.ndarray) -> np.ndarray:
 
 def _matrix_spectral_summary(dw: np.ndarray) -> dict[str, float]:
     frob = float(np.linalg.norm(dw))
-    if dw.ndim != 2 or min(dw.shape) < 2 or frob <= 1e-18:
+    if dw.ndim != 2 or min(dw.shape) < 1 or frob <= 1e-18:
         return {"frob": round(frob, 6), "smax": 0.0, "stable_rank": 0.0, "erank": 0.0, "top16_e": 0.0}
+    if min(dw.shape) == 1:
+        return {"frob": round(frob, 6), "smax": round(frob, 6), "stable_rank": 1.0, "erank": 1.0, "top16_e": 1.0}
     sv = _exact_svdvals_fast(dw)
     s2 = sv * sv
     tot = max(float(np.sum(s2)), 1e-24)
@@ -56,10 +60,10 @@ def differential_rollback_scores(w_a: np.ndarray, w_b: np.ndarray) -> tuple[np.n
     stats = {
         "n_total": int(scores.size),
         "n_positive": int(np.sum(pos)),
-        "pos_frac": round(float(np.mean(pos)), 6),
+        "pos_frac": round(float(np.mean(pos)) if scores.size > 0 else 0.0, 6),
         "total_drift_sq": round(drift_sq, 6),
         "max_recoverable_sq": round(max_rec_sq, 6),
-        "max_recoverable_frac": round(max_rec_sq / max(drift_sq, 1e-24), 6),
+        "max_recoverable_frac": round(max_rec_sq / max(drift_sq, 1e-24) if drift_sq > 1e-24 else 0.0, 6),
     }
     return scores, stats
 
@@ -192,7 +196,8 @@ def swiglu_stein_inhibition_scores(
     Because `E[SiLU'(z)] = 1/2` identically for any symmetric zero-mean `z`, for `x ~ N(0, Sigma)`:
       `E[t^T W_down (SiLU(W_gate x) * (W_up x))] = 0.5 * sum_{r, j} (t^T w_down[:, r]) * g_{r,j} * (Sigma u_r)_j`.
     Positive scores identify gate connections whose deletion reduces the expected write onto `target_vec`.
-    Invariant to SwiGLU `(u_r, w_down[:, r]) -> (a u_r, a^-1 w_down[:, r])` rescaling and coordinate sign flips.
+    Strictly invariant to SwiGLU `(u_r, w_down[:, r]) -> (a u_r, a^-1 w_down[:, r])` rescaling and coordinate sign flips
+    (when `normalize_down=True`, normalizes the gauge-invariant pair `||u_r|| * ||w_down[:, r]||` instead of `||w_down[:, r]||` alone so scale invariance is preserved!).
     """
     g = np.asarray(w_gate, dtype=np.float64)
     u = np.asarray(w_up, dtype=np.float64)
@@ -203,23 +208,22 @@ def swiglu_stein_inhibition_scores(
 
     row_proj = t @ d  # (d_ff,)
     if normalize_down:
-        dn = np.maximum(np.linalg.norm(d, axis=0), 1e-12)
-        row_proj = row_proj / dn
+        # Divide by ||d_r|| * ||u_r|| so (u -> a*u, d -> d/a) remains strictly invariant!
+        dn_un = np.maximum(np.linalg.norm(d, axis=0) * np.linalg.norm(u, axis=1), 1e-30)
+        row_proj = row_proj / dn_un
     u_eff = u if cov is None else (u @ np.asarray(cov, dtype=np.float64).T)
     scores = 0.5 * row_proj[:, None] * g * u_eff
 
     neuron_total = np.sum(scores, axis=1)
     tot_write = float(np.sum(neuron_total))
-    pos_sum = float(np.sum(scores[scores > 0.0]))
-    neg_sum = float(np.sum(scores[scores < 0.0]))
+    pos_sum = float(np.sum(scores[scores > 0.0])) if scores.size else 0.0
+    neg_sum = float(np.sum(scores[scores < 0.0])) if scores.size else 0.0
     stats = {
-        "expected_total_write": round(tot_write, 6),
-        "pos_entry_sum": round(pos_sum, 6),
-        "neg_entry_sum": round(neg_sum, 6),
-        "pos_entry_frac": round(float(np.mean(scores > 0.0)), 6),
-        "pos_neuron_frac": round(float(np.mean(neuron_total > 0.0)), 6),
-        "max_entry_score": round(float(np.max(scores)), 6),
-        "min_entry_score": round(float(np.min(scores)), 6),
+        "expected_total_write": round(tot_write, 6), "pos_entry_sum": round(pos_sum, 6), "neg_entry_sum": round(neg_sum, 6),
+        "pos_entry_frac": round(float(np.mean(scores > 0.0)) if scores.size else 0.0, 6),
+        "pos_neuron_frac": round(float(np.mean(neuron_total > 0.0)) if neuron_total.size else 0.0, 6),
+        "max_entry_score": round(float(np.max(scores)) if scores.size else 0.0, 6),
+        "min_entry_score": round(float(np.min(scores)) if scores.size else 0.0, 6),
     }
     return scores, stats
 

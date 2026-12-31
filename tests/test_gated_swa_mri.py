@@ -82,6 +82,7 @@ class TestGatedSwaMri(unittest.TestCase):
             "fro_gate",
             "fro_up",
             "fro_down",
+            "wd_erank_sub",
             "wd_wu_ratio_median",
             "wg_wu_ratio_median",
             "gate_up_cos_mean",

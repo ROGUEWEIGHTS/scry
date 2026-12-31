@@ -6,7 +6,7 @@
 
 > **Pointing an AI agent at this repo?** Have it read **[llms.txt](llms.txt)** for a token-efficient technical brief and copy-paste CLI recipes.
 
-[![Release](https://img.shields.io/badge/Release-v0.7.0-10b981.svg)](pyproject.toml)
+[![Release](https://img.shields.io/badge/Release-v0.8.0-10b981.svg)](pyproject.toml)
 [![Live Demo](https://img.shields.io/badge/HF%20Space-Live%202--vCPU%20Demo-f59e0b.svg)](https://huggingface.co/spaces/RogueWeights/scry-audit)
 [![Showcase](https://img.shields.io/badge/Web-rogueweights.com%2Fscry-f97316.svg)](https://rogueweights.com/scry/)
 [![CI](https://github.com/rogueweights/scry/actions/workflows/ci.yml/badge.svg)](https://github.com/rogueweights/scry/actions/workflows/ci.yml)
@@ -26,7 +26,7 @@
 # Pure-CPU install (Linux / macOS / Windows) — numpy, scipy, safetensors only
 git clone https://github.com/rogueweights/scry.git && cd scry
 pip install -e .
-python -m unittest discover -s tests -q   # 245 pure-CPU tests (~6s)
+python -m unittest discover -s tests -q   # 287 pure-CPU tests (~5s)
 ```
 
 **Try all 6 zero-download `scry-audit` tools directly on CPU (or deploy the free 2-vCPU Gradio app in `space/`):**
@@ -48,6 +48,12 @@ scry-audit kingdom allenai/OLMo-2-1124-7B --revision stage1-step87000-tokens365B
 
 # 5. Extract a compact rank-4 reversible DPO Diversity Dial over HTTP-206 (Paper #4, 0 GB full DL)
 scry-audit dpo-dial allenai/Olmo-3-7B-Instruct-SFT allenai/Olmo-3-7B-Instruct-DPO --out-npz /tmp/dpo_dial.npz --rank 4
+
+# 6. Zero-data 3D SwiGLU Cartridge MRI & shrinkwrap recommendation (1+ local .safetensors cartridges)
+scry-cartridge path/to/cart_a.safetensors path/to/cart_b.safetensors --json
+
+# 7. Zero-data differential checkpoint MRI between two training snapshots
+scry-watch --diff ckpt_p1.safetensors ckpt_p2.safetensors
 ```
 
 Decode what a model was trained on **with zero prompts and zero full downloads** (`scry-audit decode` works even when `lm_head` is 100% frozen):
@@ -193,12 +199,13 @@ scry --model-dir /path/to/hf/snapshot --recurrence --window-size 4 --out /tmp/re
 | Command | What it does |
 |---|---|
 | `scry-audit` | Zero-download HTTP-206 forensics (`diff`), dual-side trigger→payload mind-reading (`decode`), zero-base mystery ID (`identify`, 14 base families), pre-download merge oracle (`merge-plan`), reversible DPO diversity dial (`dpo-dial`), `lineage`, DNA `tree`, and cross-modality `kingdom` scans |
+| `scry-cartridge` | Pure-CPU zero-data 3D SwiGLU Knowledge Cartridge anatomy (`erD`, `du/gu` regime, dimension-aware shrinkwrap presets) and multi-skill library Regulators (`--json`, `--out`; dense BF16/F16/F32 `.safetensors`) |
 | `scry-lora` | Exact $O(r^2 d)$ LoRA interference Regulator, commutator, and conflict-free merge (`gram_schmidt` / `subspace_prune`) |
 | `scry` | Core 3D weight scan, KV masks, `--unit-composites`, `--fold-attn-norms`, `--circuit`, `--checkpoints`, `--loop`, `--bus-equivariance`, `--recurrence`, `--reuse-only --conjugacy` |
 | `scry-track` | Multi-hop residual subspace tracking from `--heads`, `--scan`, or `--basis` |
 | `scry-hybrid` | Zero-data 3D hybrid geometry scan (Gated DeltaNet + Full Attention) |
 | `scry-routing` | Two-pass streaming cross-layer routing graph across hybrid architectures |
-| `scry-watch` | Pure-CPU longitudinal training-time geometry MRI (`--once` / `--watch-run`, zero GPU) |
+| `scry-watch` | Pure-CPU longitudinal training-time geometry MRI (`--once` / `--watch-run` for Loom looped layouts; `--diff` for generic or Loom float safetensors checkpoints) |
 
 - **For AI Agents:** [llms.txt](llms.txt)
 - **Deep Guides:** [docs/CHECKPOINTS.md](docs/CHECKPOINTS.md) (checkpoint timelines & LoRA diffs) · [docs/LOOPS.md](docs/LOOPS.md) (looped & recurrent cores) · [CHANGELOG.md](CHANGELOG.md)

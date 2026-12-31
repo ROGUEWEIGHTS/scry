@@ -51,6 +51,10 @@ class TestDeletionGeometry(unittest.TestCase):
         scales = rng.uniform(0.2, 4.0, size=f)
         scores_g, _ = dg.swiglu_stein_inhibition_scores(wg, wu * scales[:, None], wd / scales[None, :], t, cov=cov)
         np.testing.assert_allclose(scores, scores_g, atol=1e-12, rtol=1e-12)
+        # Also invariant when normalize_down=True (Astra P0-13)
+        sn1, _ = dg.swiglu_stein_inhibition_scores(wg, wu, wd, t, cov=cov, normalize_down=True)
+        sn2, _ = dg.swiglu_stein_inhibition_scores(wg, wu * scales[:, None], wd / scales[None, :], t, cov=cov, normalize_down=True)
+        np.testing.assert_allclose(sn1, sn2, atol=1e-12, rtol=1e-12)
 
         # 2. Exact coordinate sign-flip invariance (with Sigma = I)
         scores_id, _ = dg.swiglu_stein_inhibition_scores(wg, wu, wd, t, cov=None)
@@ -110,6 +114,9 @@ class TestDeletionGeometry(unittest.TestCase):
         spec = dg.sparse_deletion_spectrum(w, m1, n_mag_bins=4, seed=5)
         self.assertEqual(spec["n_deleted"], 10)
         self.assertGreater(spec["ctrl_uniform_random"]["stable_rank"], spec["target_mask"]["stable_rank"])
+        # P0-12: empty arrays produce finite 0.0 stats (not NaN)
+        _, empty_st = dg.differential_rollback_scores(np.zeros((0, 4)), np.zeros((0, 4)))
+        self.assertEqual(empty_st["pos_frac"], 0.0)
 
 
 if __name__ == "__main__":

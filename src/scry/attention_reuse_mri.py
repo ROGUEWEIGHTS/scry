@@ -139,7 +139,8 @@ def recombine_exact_chunks(
     sc = (1.0 / math.sqrt(d_k)) if scale is None else float(scale)
     sink = _normalize_sink(sink_logit, n_q)
     near_ell, near_out = _near_partition(q_f, k_near, v_near, sc)
-    d_v = int(np.asarray(v_dist).shape[2]) if int(np.asarray(v_dist).shape[1]) > 0 else int(np.asarray(v_near).shape[2])
+    vd_arr = np.asarray(v_dist)
+    d_v = int(vd_arr.shape[2]) if vd_arr.ndim == 3 else (int(np.asarray(v_near).shape[2]) if v_near is not None else d_k)
     if len(chunks) == 0:
         if near_ell is None or near_out is None:
             return np.zeros((n_q, d_v), dtype=np.float64)
@@ -201,20 +202,21 @@ def analyze_chunk_reuse_step(
         delta = np.einsum("hld,hd->hl", kc, dq) * sc
         mean_d = np.sum(p0 * delta, axis=1, keepdims=True)
         dc = delta - mean_d
-        dm = np.max(dc, axis=1, keepdims=True)
-        exp_dc = np.exp(dc - dm)
-        mlm = np.maximum(0.0, dm[:, 0] + np.log(np.maximum(np.sum(p0 * exp_dc, axis=1), 1e-300)))
-        missed_lm[:, ci] = mlm
-        half_var[:, ci] = 0.5 * np.sum(p0 * dc * dc, axis=1)
+        # Compute exact updated log-sum-exp directly from s_true = s0 + delta (avoids p0 underflow, Astra P1-09)
+        s_true = s0 + delta
+        mt_c = np.max(s_true, axis=1, keepdims=True)
+        ex_t = np.exp(s_true - mt_c)
+        z_t = np.maximum(np.sum(ex_t, axis=1, keepdims=True), 1e-300)
+        ell_true[:, ci] = mt_c[:, 0] + np.log(z_t[:, 0])
         ell_hat[:, ci] = ell0[:, ci] + mean_d[:, 0]
-        ell_true[:, ci] = ell_hat[:, ci] + mlm
+        missed_lm[:, ci] = np.maximum(0.0, ell_true[:, ci] - ell_hat[:, ci])
+        half_var[:, ci] = 0.5 * np.sum(p0 * dc * dc, axis=1)
 
         cov_vec = np.einsum("hl,hld->hd", p0 * dc, vc - o0_c[:, None, :])
         cn = np.linalg.norm(cov_vec, axis=1)
         cov_norm[:, ci] = cn
 
-        w_true = p0 * exp_dc
-        p_true = w_true / np.maximum(np.sum(w_true, axis=1, keepdims=True), 1e-300)
+        p_true = ex_t / z_t
         ot_c = np.einsum("hl,hld->hd", p_true, vc)
         o_true[:, ci, :] = ot_c
         diff_vec = ot_c - o0_c
@@ -260,7 +262,7 @@ def analyze_chunk_reuse_step(
         "half_var_delta_mean": float(np.mean(half_var)), "half_var_delta_weighted": float(np.mean(mw_hv)),
         "cov_v_delta_norm_mean": float(np.mean(cov_norm)), "cov_v_delta_norm_weighted": float(np.mean(mw_cov)),
         "exact_content_drift_mean": float(np.mean(exact_drift)), "exact_content_drift_weighted": float(np.mean(mw_drift)),
-        "content_taylor_cos_mean": float(np.mean(valid_cos)) if valid_cos.size > 0 else float("nan"),
+        "content_taylor_cos_mean": float(np.mean(valid_cos)) if valid_cos.size > 0 else None,
         "winner_miss_rate": float(np.mean(winner_miss)), "winner_log_mass_gap_mean": float(np.mean(winner_gap)),
         "rel_err_frozen": float(np.mean(np.linalg.norm(y_frozen - y_exact, axis=1) / y_norm)),
         "rel_err_mass_only": float(np.mean(np.linalg.norm(y_mass - y_exact, axis=1) / y_norm)),
@@ -287,10 +289,11 @@ def summarize_layer_reuse_steps(step_rows: Sequence[Mapping[str, Any]]) -> dict[
     )
     out: dict[str, Any] = {"n_samples": len(step_rows)}
     for k in keys:
-        vals = np.asarray([float(r[k]) for r in step_rows], dtype=np.float64)
+        raw_vals = [float(r[k]) for r in step_rows if r.get(k) is not None]
+        vals = np.asarray(raw_vals, dtype=np.float64)
         vals = vals[np.isfinite(vals)]
-        out[k] = float(np.mean(vals)) if vals.size > 0 else float("nan")
-        out[f"{k}_se"] = float(np.std(vals, ddof=1) / math.sqrt(vals.size)) if vals.size > 1 else (0.0 if vals.size == 1 else float("nan"))
+        out[k] = float(np.mean(vals)) if vals.size > 0 else None
+        out[f"{k}_se"] = float(np.std(vals, ddof=1) / math.sqrt(vals.size)) if vals.size > 1 else (0.0 if vals.size == 1 else None)
     return out
 
 

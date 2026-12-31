@@ -192,8 +192,10 @@ def analyze_hermit_router_coupling(
         if rb.size == e_core:
             rb_c = rb - np.mean(rb)
             rb_n = float(np.linalg.norm(rb_c))
-            proj = (rb_c @ m_cc) / max(rb_n * float(np.mean(np.linalg.norm(m_cc, axis=0))), 1e-12)
-            out["core_router_bias_align_max_abs"] = round(float(np.max(np.abs(proj))), 4)
+            col_n = np.linalg.norm(m_cc, axis=0)
+            valid_c = (col_n > 1e-12) & (rb_n > 1e-12)
+            proj = np.where(valid_c, (rb_c @ m_cc) / np.maximum(rb_n * col_n, 1e-30), 0.0)
+            out["core_router_bias_align_max_abs"] = round(float(np.clip(np.max(np.abs(proj)), 0.0, 1.0)), 4)
     return out
 
 
@@ -215,15 +217,17 @@ def extract_swiglu_read_signature(
     # Stack energy-weighted gate+up rows for exact read covariance C_read = sum w_j (g_j g_j^T + u_j u_j^T)
     r_mat = np.vstack([wg * sw, wu * sw])  # [2*d_ff, D]
     _, s_r, vt_r = np.linalg.svd(r_mat, full_matrices=False)
-    k_r = min(int(rank), vt_r.shape[0])
-    u_read = vt_r[:k_r].T  # [D, k_r]
+    nr_r = int(np.sum(s_r > 1e-10 * float(s_r[0]))) if (s_r.size and s_r[0] > 1e-15) else 0
+    k_r = min(int(rank), nr_r, vt_r.shape[0])
+    u_read = vt_r[:k_r].T if k_r > 0 else np.zeros((wg.shape[1], 0), dtype=np.float64)
     s_read = s_r[:k_r]
 
     # Weighted write covariance C_write = sum w_j d_j d_j^T
     w_mat = wd * np.sqrt(w_n)[None, :]  # [D, d_ff]
     u_w, s_w, _ = np.linalg.svd(w_mat, full_matrices=False)
-    k_w = min(int(rank), u_w.shape[1])
-    u_write = u_w[:, :k_w]
+    nr_w = int(np.sum(s_w > 1e-10 * float(s_w[0]))) if (s_w.size and s_w[0] > 1e-15) else 0
+    k_w = min(int(rank), nr_w, u_w.shape[1])
+    u_write = u_w[:, :k_w] if k_w > 0 else np.zeros((wd.shape[0], 0), dtype=np.float64)
     s_write = s_w[:k_w]
 
     # Energy-weighted mean read direction (only meaningful if sign-coherent; track signed norm fraction)
@@ -264,9 +268,9 @@ def analyze_cartridge_router_geometry(
         r_vecs.append(rw)
         r_biases.append(rb)
         rw_u = rw / max(float(np.linalg.norm(rw)), 1e-12)
-        p_r1 = float(abs(rw_u @ sig["u_read"][:, 0]))
-        p_rk = float(np.linalg.norm(sig["u_read"].T @ rw_u))
-        p_wk = float(np.linalg.norm(sig["u_write"].T @ rw_u))
+        p_r1 = float(abs(rw_u @ sig["u_read"][:, 0])) if sig["u_read"].shape[1] > 0 else 0.0
+        p_rk = float(np.linalg.norm(sig["u_read"].T @ rw_u)) if sig["u_read"].shape[1] > 0 else 0.0
+        p_wk = float(np.linalg.norm(sig["u_write"].T @ rw_u)) if sig["u_write"].shape[1] > 0 else 0.0
         per_cart[nm] = {
             "router_norm": round(float(np.linalg.norm(rw)), 6),
             "router_bias": round(rb, 6),
@@ -296,20 +300,32 @@ def analyze_cartridge_router_geometry(
             sub_sim[i, j] = sub_sim[j, i] = sr
             w_sub_sim[i, j] = w_sub_sim[j, i] = sw
 
-    # Also compute DC-peeled intrinsic read subspace similarity (project out top global shared read basis Q_0!)
-    all_r = np.hstack([sigs[nm]["u_read"] * sigs[nm]["s_read"][None, :] for nm in names])
-    u_glob, _, _ = np.linalg.svd(all_r, full_matrices=False)
-    q0 = u_glob[:, : min(sig_rank, u_glob.shape[1])]
-    priv_sim = np.eye(m, dtype=np.float64)
+    # Also compute DC-peeled intrinsic read subspace similarity (rank-revealing so zero residuals return empty!)
+    all_r = np.hstack([sigs[nm]["u_read"] * sigs[nm]["s_read"][None, :] for nm in names if sigs[nm]["u_read"].shape[1] > 0]) if any(sigs[nm]["u_read"].shape[1] > 0 for nm in names) else np.zeros((r_mat.shape[1], 0), dtype=np.float64)
+    if all_r.shape[1] > 0:
+        u_glob, s_glob, _ = np.linalg.svd(all_r, full_matrices=False)
+        nr_g = int(np.sum(s_glob > 1e-10 * float(s_glob[0]))) if (s_glob.size and s_glob[0] > 1e-15) else 0
+        q0 = u_glob[:, : min(sig_rank, nr_g)]
+    else:
+        q0 = np.zeros((r_mat.shape[1], 0), dtype=np.float64)
+    priv_sim = np.zeros((m, m), dtype=np.float64)
     priv_basis: list[np.ndarray] = []
-    for nm in names:
-        u_rem = sigs[nm]["u_read"] - q0 @ (q0.T @ sigs[nm]["u_read"])
-        qp, _, _ = np.linalg.svd(u_rem, full_matrices=False)
-        priv_basis.append(qp[:, : min(sig_rank // 2, qp.shape[1])])
+    for idx_i, nm in enumerate(names):
+        ur = sigs[nm]["u_read"]
+        u_rem = (ur - q0 @ (q0.T @ ur)) if (q0.shape[1] > 0 and ur.shape[1] > 0) else ur
+        if u_rem.shape[1] > 0:
+            qp, sp_sv, _ = np.linalg.svd(u_rem, full_matrices=False)
+            nr_p = int(np.sum(sp_sv > 1e-10))
+            pb = qp[:, : min(max(1, sig_rank // 2), nr_p)] if nr_p > 0 else np.zeros((r_mat.shape[1], 0), dtype=np.float64)
+        else:
+            pb = np.zeros((r_mat.shape[1], 0), dtype=np.float64)
+        priv_basis.append(pb)
+        if pb.shape[1] > 0:
+            priv_sim[idx_i, idx_i] = 1.0
     for i in range(m):
         for j in range(i + 1, m):
             k_p = min(priv_basis[i].shape[1], priv_basis[j].shape[1])
-            sp = float(np.linalg.norm(priv_basis[i].T @ priv_basis[j], ord="fro") / math.sqrt(max(k_p, 1)))
+            sp = float(np.linalg.norm(priv_basis[i].T @ priv_basis[j], ord="fro") / math.sqrt(k_p)) if k_p > 0 else 0.0
             priv_sim[i, j] = priv_sim[j, i] = sp
 
     off = ~np.eye(m, dtype=bool)
@@ -340,6 +356,8 @@ def open_set_separability_audit(
     """Exact open-set routing audit: top-1/top-2 accuracy, per-query margin, and AUROC vs null prompts."""
     s = np.asarray(scores_matrix, dtype=np.float64)  # [N_q, M]
     y = np.asarray(true_indices, dtype=np.int64).reshape(-1)
+    if s.ndim != 2 or s.shape[0] == 0 or s.shape[1] == 0 or y.size != s.shape[0]:
+        raise ValueError(f"Expected non-empty scores_matrix (N_q>0, M>0) matching true_indices, got {s.shape} vs {y.shape}")
     n_q, m = s.shape
     order = np.argsort(-s, axis=1)
     top1 = order[:, 0]

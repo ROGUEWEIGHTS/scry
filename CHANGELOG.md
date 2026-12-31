@@ -2,6 +2,16 @@
 
 All notable changes to `scry` are documented in this file.
 
+## [0.8.0] — 2026-12-30
+
+### Added
+- **Zero-Data 3D Cartridge MRI & Composite-Tucker FP64 Codec (`cartridge_mri.py`, `cartridge_codec.py`, `cartridge_cli.py`, `scry-cartridge`):** Pure-CPU FP64 gauge-invariant 3D SwiGLU cartridge anatomy (`canonical_balance_cartridge`, blocked Hadamard 3-tensor inner products, `analyze_cartridge_library` multi-skill regulators), Composite-Operator Tucker ALS & Shared-Read Atlas FP64 factorization (`composite_tucker_factors`, `build_shared_read_atlas_factors`; paired with `rogueweights-loom` Q4 packing for `126×–158×` reference shrinkwrap at `1536×768` FP32), and a dedicated `scry-cartridge` CLI (`--json`) with dimension-aware size estimates and library stackability audits on CPU.
+- **Arbitrary-$M$ Open-Set Router Geometry & MRI (`router_mri.py`, `open_set_router_math.py`):** Zero-data $O(D)$-invariant router bank MRI (`analyze_router_bank`, `analyze_hermit_router_coupling`, `extract_swiglu_read_signature`) plus basis-invariant (`jitter=0`) whitened-peeled covector energy, shortlist-exclusive novelty gates, neutral-PCA compact keyspaces, and finite-$M$ thresholds (`build_covector_whitener`, `multiplicity_threshold_z`, `pairwise_residual_rerank`, `weber_fechner_surge`, `build_whitened_peeled_projector`, `peeled_whitened_basis`, `shortlist_exclusive_novelty`, `fit_neutral_pca_keyspace`, `build_compact_pca_keys`).
+- **Zero-Data Stein SwiGLU Deletion Geometry (`deletion_geometry.py`):** Pure-CPU FP64 Stein inhibition scoring (`swiglu_stein_inhibition_scores`, scale-gauge and sign-flip invariant), differential rollback budget audits, magnitude-matched controls, and sparse deletion spectra isolating `1–3%` geometric shortlists (`33–100×` smaller Adam state).
+- **Differential Checkpoint MRI & Reversible Surgery (`differential_mri.py`, `scry-watch --diff`):** Zero-data checkpoint-to-checkpoint spectral diff (`summarize_checkpoint_diff`, `head_operator_diff`, `swiglu_diff_summary`, `token_subspace_diff`), `householder_du_sat` & `so2_spectral_gap` live watch alarms, and reversible projected/low-rank rollback operators.
+- **Temporal Subspace Timing & Exact $2^K$ Shapley Attribution (`temporal_subspace.py`):** Pure-CPU $O(D)$-invariant exit-vs-core composed-OV read-subspace MSPC predictor (`predict_cartridge_timing_subspace`) and exact $K$-pass Shapley attribution (`shapley_pass_attribution`).
+- **Attention KV-Reuse, Post-Norm Gated-SWA, DFlash2 & SwiGLU Regime MRI (`attention_reuse_mri.py`, `gated_swa_mri.py`, `dflash_mri.py`, `swiglu_regime_mri.py`):** Pure-CPU FP64 diagnostics for looped KV chunk-reuse predictors, Pre/Post-Norm output-gated SWA/NoPE attention (`gate ⊥ Q`, split-polarity GQA), `DFlash2` block-diffusion drafters (multi-depth `fc` horizon, causal `conv`, low-rank Markov bigram lattice), and SwiGLU `du_cos` vs `gu_cos` regime classification.
+
 ## [0.7.0] — 2026-12-29
 
 ### Added

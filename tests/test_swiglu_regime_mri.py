@@ -78,6 +78,11 @@ class TestSwigluRegimeMri(unittest.TestCase):
         self.assertEqual(summ["wd_wu_tilt_kind"], "post_norm_ramp")
         self.assertEqual(summ["regime_counts"]["positive_metric_amplifier"], 2)
         self.assertEqual(summ["regime_counts"]["exit_inhibitor"], 1)
+        # P1-R3: regime invariant to negative and extreme nonzero diagonal gauges (u -> a*u, d -> d/a)
+        eye4 = np.eye(4, dtype=np.float64)
+        self.assertEqual(analyze_swiglu_regime(eye4, eye4, eye4)["regime"], "compiled_cartridge")
+        self.assertEqual(analyze_swiglu_regime(eye4, -eye4, -eye4)["regime"], "compiled_cartridge")
+        self.assertEqual(analyze_swiglu_regime(eye4, 1e-15 * eye4, 1e15 * eye4)["regime"], "compiled_cartridge")
 
 
 if __name__ == "__main__":

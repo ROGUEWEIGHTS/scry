@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scry"
-version = "0.7.0"
+version = "0.8.0"
 description = "Universal zero-data 3D tensor-geometry mechanistic interpretability scanner for neural networks (LLMs, VLMs, diffusion transformers, protein/DNA models)."
 readme = "README.md"
 license = { text = "Apache-2.0" }
@@ -58,6 +58,7 @@ scry-routing = "scry.scan_routing:main"
 scry-audit = "scry.forensics_cli:main"
 scry-lora = "scry.lora_audit:main"
 scry-watch = "scry.training_mri:main"
+scry-cartridge = "scry.cartridge_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

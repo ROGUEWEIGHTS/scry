@@ -15,10 +15,37 @@ from .mlp_gauge import gated_mlp_forward
 
 def _top_eigh(sym_mat: np.ndarray, rank: int) -> tuple[np.ndarray, np.ndarray]:
     """Return top `rank` orthonormal eigenvectors (D, r) and eigenvalues (r,) of symmetric PSD matrix."""
+    if int(rank) < 1:
+        raise ValueError(f"rank must be >= 1, got {rank}")
     m = 0.5 * (sym_mat + sym_mat.T)
     ev, ec = np.linalg.eigh(m)
-    r = min(max(1, int(rank)), m.shape[0])
+    r = min(int(rank), m.shape[0])
     return np.ascontiguousarray(ec[:, -r:][:, ::-1]), np.maximum(ev[-r:][::-1], 0.0)
+
+
+def _orth_complement_basis(cov_perp: np.ndarray, q0: np.ndarray, max_rank: int) -> np.ndarray:
+    """Extract strictly orthonormal complement basis perp to `q0`, returning 0 columns if complement is empty."""
+    d_model = int(q0.shape[0])
+    rem_dim = max(0, d_model - int(q0.shape[1]))
+    r_cap = min(int(max_rank), rem_dim)
+    if r_cap <= 0:
+        return np.zeros((d_model, 0), dtype=np.float64)
+    m = 0.5 * (cov_perp + cov_perp.T)
+    ev, ec = np.linalg.eigh(m)
+    order = np.argsort(-ev)
+    ev = np.maximum(ev[order], 0.0)
+    ec = ec[:, order]
+    tol = 1e-12 * max(float(ev[0]), 1.0)
+    keep = int(np.sum(ev[:r_cap] > tol))
+    if keep <= 0:
+        return np.zeros((d_model, 0), dtype=np.float64)
+    cand = ec[:, :keep]
+    cand = cand - q0 @ (q0.T @ cand)
+    u_c, s_c, _ = np.linalg.svd(cand, full_matrices=False)
+    k_eff = int(np.sum(s_c > 1e-10))
+    if k_eff <= 0:
+        return np.zeros((d_model, 0), dtype=np.float64)
+    return np.ascontiguousarray(u_c[:, :k_eff])
 
 
 def gram_rotation_null_cos(mat_a: np.ndarray, mat_b: np.ndarray) -> float:
@@ -39,11 +66,14 @@ def exact_3d_tensor_rel_error(
     *,
     symmetric: bool = True,
 ) -> float:
-    """Exact relative Frobenius error ||T - T_hat||_F / ||T||_F via O(d_ff^2 D) Hadamard contraction."""
+    """Exact relative Frobenius error ||T - T_hat||_F / ||T||_F via blocked Hadamard contraction.
+
+    Returns 0.0 when both `orig` and `approx` vanish, and `inf` when `orig` vanishes while `approx` is nonzero.
+    """
     n_orig = swiglu_tensor_inner_product(orig, orig, symmetric=symmetric)
-    if n_orig <= 1e-30:
-        return 0.0
     n_app = swiglu_tensor_inner_product(approx, approx, symmetric=symmetric)
+    if n_orig <= 1e-300:
+        return 0.0 if n_app <= 1e-300 else float("inf")
     cross = swiglu_tensor_inner_product(orig, approx, symmetric=symmetric)
     err_sq = max(0.0, n_orig + n_app - 2.0 * cross)
     return float(math.sqrt(err_sq / n_orig))
@@ -82,11 +112,15 @@ def composite_tucker_factors(
     n_als_iter: int = 3,
     keep_neurons: int | None = None,
 ) -> dict[str, Any]:
-    """Factor balanced SwiGLU into Q_in (D, r_in), Q_out (D, r_out), A_g (m, r_in), A_u (m, r_in), A_d (r_out, m)."""
+    """Factor balanced SwiGLU into FP64 Q_in (D, r_in), Q_out (D, r_out), A_g (m, r_in), A_u (m, r_in), A_d (r_out, m)."""
+    if int(r_in) < 1 or int(r_out) < 1:
+        raise ValueError(f"r_in ({r_in}) and r_out ({r_out}) must be >= 1")
+    if keep_neurons is not None and int(keep_neurons) < 1:
+        raise ValueError(f"keep_neurons must be >= 1, got {keep_neurons}")
     bal = canonical_balance_cartridge(w_gate, w_up, w_down, sort_by_energy=True)
     wg, wu, wd = bal["w_gate"], bal["w_up"], bal["w_down"]
     if keep_neurons is not None and int(keep_neurons) < wg.shape[0]:
-        k = max(1, int(keep_neurons))
+        k = int(keep_neurons)
         wg, wu, wd = wg[:k], wu[:k], wd[:, :k]
     d_ff, d_model = wg.shape
     ri = min(int(r_in), d_model)
@@ -202,10 +236,12 @@ def build_shared_read_atlas_factors(
     r_out: int = 64,
     n_als_iter: int = 2,
 ) -> dict[str, Any]:
-    """Architecture B codec: one global composite read basis Q_0 + per-skill private P_i, V_i, and (A_i, B_i, C_i)."""
+    """Architecture B FP64 codec: global composite read basis Q_0 + orthogonal per-skill complement P_i, V_i, (A_i, B_i, C_i)."""
+    if int(r_shared_in) < 1 or int(r_priv_in) < 0 or int(r_out) < 1:
+        raise ValueError(f"Invalid atlas ranks: r_shared_in={r_shared_in}, r_priv_in={r_priv_in}, r_out={r_out}")
     names = sorted(cartridges.keys())
     if not names:
-        return {"q_shared_in": np.zeros((0, 0)), "skills": {}}
+        return {"q_shared_in": np.zeros((0, 0)), "r_shared_in": 0, "r_priv_in": 0, "r_out": 0, "skills": {}}
 
     bal_map: dict[str, dict[str, Any]] = {}
     cov_global = None
@@ -219,38 +255,31 @@ def build_shared_read_atlas_factors(
         cov_global = cr_n if cov_global is None else (cov_global + cr_n)
 
     assert cov_global is not None
-    q0, _ = _top_eigh(cov_global, r_shared_in)  # (D, r_shared_in)
+    q0, _ = _top_eigh(cov_global, r_shared_in)  # (D, r_shared_in_eff)
     d_model = q0.shape[0]
     proj_orth = np.eye(d_model, dtype=np.float64) - q0 @ q0.T
+    r_priv_cap = min(int(r_priv_in), max(0, d_model - int(q0.shape[1])))
 
     skills: dict[str, Any] = {}
     for nm in names:
         bal = bal_map[nm]
         wg, wu, wd = bal["w_gate"], bal["w_up"], bal["w_down"]
-        # Private read complement strictly orthogonal to Q_0
-        if r_priv_in > 0:
-            cr_i = _composite_read_cov(wg, wu, wd)
-            cr_perp = proj_orth @ cr_i @ proj_orth
-            p_i, _ = _top_eigh(cr_perp, r_priv_in)
-            # Re-orthogonalize against Q_0 to machine precision
-            p_i = p_i - q0 @ (q0.T @ p_i)
-            p_i, _ = np.linalg.qr(p_i)
-            q_eff = np.hstack([q0, p_i])
+        if r_priv_cap > 0:
+            cr_perp = proj_orth @ _composite_read_cov(wg, wu, wd) @ proj_orth
+            p_i = _orth_complement_basis(cr_perp, q0, r_priv_cap)
+            q_eff = np.hstack([q0, p_i]) if p_i.shape[1] > 0 else q0
         else:
             p_i = np.zeros((d_model, 0), dtype=np.float64)
             q_eff = q0
 
-        # Composite-optimal private write basis V_i given q_eff (+ ALS refinement of P_i, V_i)
         ag, au = wg @ q_eff, wu @ q_eff
         v_i, _ = _top_eigh(_composite_output_cov(ag, au, wd), r_out)
         for _ in range(max(0, int(n_als_iter))):
             ad = v_i.T @ wd
-            if r_priv_in > 0:
+            if r_priv_cap > 0:
                 cr_step = proj_orth @ _composite_read_cov(wg, wu, ad) @ proj_orth
-                p_i, _ = _top_eigh(cr_step, r_priv_in)
-                p_i = p_i - q0 @ (q0.T @ p_i)
-                p_i, _ = np.linalg.qr(p_i)
-                q_eff = np.hstack([q0, p_i])
+                p_i = _orth_complement_basis(cr_step, q0, r_priv_cap)
+                q_eff = np.hstack([q0, p_i]) if p_i.shape[1] > 0 else q0
             ag, au = wg @ q_eff, wu @ q_eff
             v_i, _ = _top_eigh(_composite_output_cov(ag, au, wd), r_out)
 
@@ -263,6 +292,7 @@ def build_shared_read_atlas_factors(
             "a_g": np.ascontiguousarray(ag),
             "a_u": np.ascontiguousarray(au),
             "a_d": np.ascontiguousarray(ad),
-            "tensor_rel_err": round(t_err, 5),
+            "r_priv_eff": int(p_i.shape[1]),
+            "tensor_rel_err": round(t_err, 5) if math.isfinite(t_err) else None,
         }
-    return {"q_shared_in": q0, "r_shared_in": int(q0.shape[1]), "r_priv_in": int(r_priv_in), "r_out": int(r_out), "skills": skills}
+    return {"q_shared_in": q0, "r_shared_in": int(q0.shape[1]), "r_priv_in": r_priv_cap, "r_out": min(int(r_out), d_model), "skills": skills}

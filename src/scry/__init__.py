@@ -1,10 +1,10 @@
-# Depends on: __future__, scry.{anatomy,attention_reuse_mri,base_registry,circuit_extras,cohomological_spectral,core,dflash_mri,dit_bio_mri,dpo_dial,edge_reversal,eval_helpers,fejer_resonance,forensics_math,gated_swa_mri,gauge_invariants,head_controls,kingdom_zoo,loom_recurrence_scan,loop_dynamics_mri,loop_trajectory,lora_audit,mamba2_mri,merge_oracle,metrics,mlp_gauge,modern_routing,mtp_mri,norm_fold,open_set_router_math,phylo_tree,qsa_hc_mri,quiver_invariants,recurrence_geometry,recurrence_ops,recurrence_scan,relu2_gauge_orbit,remote_fetch,router_mri,swiglu_regime_mri,training_clocks_mri,training_mri,vision_bus,weight_mindread,word_trace_mri}.
+# Depends on: __future__, scry.{anatomy,attention_reuse_mri,base_registry,cartridge_codec,cartridge_mri,circuit_extras,cohomological_spectral,core,deletion_geometry,dflash_mri,differential_mri,dit_bio_mri,dpo_dial,edge_reversal,eval_helpers,fejer_resonance,forensics_math,gated_swa_mri,gauge_invariants,head_controls,kingdom_zoo,loom_recurrence_scan,loop_dynamics_mri,loop_trajectory,lora_audit,mamba2_mri,merge_oracle,metrics,mlp_gauge,modern_routing,mtp_mri,norm_fold,open_set_router_math,phylo_tree,qsa_hc_mri,quiver_invariants,recurrence_geometry,recurrence_ops,recurrence_scan,relu2_gauge_orbit,remote_fetch,router_mri,swiglu_regime_mri,temporal_subspace,training_clocks_mri,training_mri,vision_bus,weight_mindread,word_trace_mri}.
 # Provides: Top-level public API and package version for scry.
 """scry: Universal zero-data 3D tensor-geometry weight scanner for neural networks."""
 
 from __future__ import annotations
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"
 
 from .anatomy import extract_team_subspace, head_core_retention
 from .attention_reuse_mri import (
@@ -194,8 +194,10 @@ from .cartridge_mri import (
     compute_shared_tucker_capture, project_cartridge_onto_basis, swiglu_tensor_cosine, swiglu_tensor_inner_product,
 )
 from .open_set_router_math import (
-    build_covector_whitener, covector_whitened_energy, fit_neutral_covariance, multiplicity_threshold_z,
-    normal_ppf, pairwise_residual_operator, pairwise_residual_rerank, rank_matched_z_from_quadratic,
+    build_compact_pca_keys, build_covector_whitener, build_whitened_peeled_projector,
+    covector_whitened_energy, fit_neutral_covariance, fit_neutral_pca_keyspace,
+    multiplicity_threshold_z, normal_ppf, pairwise_residual_operator, pairwise_residual_rerank,
+    peeled_whitened_basis, rank_matched_z_from_quadratic, shortlist_exclusive_novelty,
     species_thresholds_z, update_library_null_max, weber_fechner_surge,
 )
 from .router_mri import (
@@ -208,6 +210,21 @@ from .word_trace_mri import (
 from .dflash_mri import analyze_dflash2_conv, analyze_dflash2_fc, analyze_dflash2_selector
 from .gated_swa_mri import analyze_gated_attn_layer, analyze_postnorm_swiglu_layer
 from .swiglu_regime_mri import analyze_swiglu_regime, classify_swiglu_regime, summarize_swiglu_depth_profile
+from .deletion_geometry import (
+    differential_rollback_scores, mag_matched_shuffle_mask, mask_trajectory_forensics,
+    paper_eq8_init_logits, rollback_budget_audit, select_topk_delete_mask,
+    sparse_deletion_spectrum, swiglu_stein_inhibition_scores,
+)
+from .differential_mri import (
+    classify_organ, compact_watch_diff, gate_geometry_alarms, head_operator_diff,
+    lowrank_rollback_np, matrix_diff_spectrum, projected_rollback_np, random_subspace_rollback_np,
+    so2_angle_shift_wchan, summarize_checkpoint_diff, swiglu_diff_summary, token_subspace_diff,
+)
+from .temporal_subspace import (
+    cartridge_output_subspace, composed_ov_input_subspace, evaluate_timing_predictor,
+    full_block_read_subspace, mean_squared_principal_cosine, predict_cartridge_timing_subspace,
+    shapley_pass_attribution,
+)
 
 __all__ = [
     "__version__",
@@ -247,15 +264,10 @@ __all__ = [
     "audit_head_score_alignment",
     "balance_swiglu_for_quant",
     "benchmark_head_control_methods",
-    "build_covector_whitener",
-    "build_chunk_summaries",
-    "build_kv_budget_mask",
-    "build_lineage_tree",
-    "build_shared_read_atlas_factors",
-    "canonical_balance_cartridge",
-    "canonical_balanced_gated_mlp",
-    "canonical_loop_height",
-    "chunked_project_axes_vocab",
+    "build_compact_pca_keys", "build_covector_whitener", "build_chunk_summaries",
+    "build_kv_budget_mask", "build_lineage_tree", "build_shared_read_atlas_factors",
+    "build_whitened_peeled_projector", "canonical_balance_cartridge", "canonical_balanced_gated_mlp",
+    "canonical_loop_height", "chunked_project_axes_vocab",
     "classify_posttrain_signature", "classify_swiglu_regime", "classify_trajectory_behavior",
     "compare_lineage_fingerprints",
     "compose_knockout_schedule",
@@ -292,19 +304,10 @@ __all__ = [
     "extract_team_subspace",
     "extract_wu_gram_offdiag",
     "extract_yoyo_modes",
-    "fejer_dirichlet_power",
-    "fit_neutral_covariance",
-    "fold_attn_norms",
-    "format_dpo_dial_summary",
-    "format_lineage_tree",
-    "format_merge_plan",
-    "generate_operator_words",
-    "gqa_group_balance",
-    "gram_rotation_null_cos",
-    "gram_vendi_score",
-    "head_core_retention",
-    "hosvd_core",
-    "identify_fingerprint",
+    "fejer_dirichlet_power", "fit_neutral_covariance", "fit_neutral_pca_keyspace",
+    "fold_attn_norms", "format_dpo_dial_summary", "format_lineage_tree", "format_merge_plan",
+    "generate_operator_words", "gqa_group_balance", "gram_rotation_null_cos", "gram_vendi_score",
+    "head_core_retention", "hosvd_core", "identify_fingerprint",
     "layer_euler_logdet_spectrum",
     "load_base_index",
     "lora_commutator_norm",
@@ -320,36 +323,16 @@ __all__ = [
     "ov_spectrum_sign",
     "pairwise_residual_operator",
     "pairwise_residual_rerank",
-    "partition_distant_chunks",
-    "partition_head_controls",
-    "partition_so2_channels_from_w_chan",
-    "positive_laplace_depth_kernel",
-    "prepare_centered_wu",
-    "project_cartridge_onto_basis",
-    "project_ov_operator",
-    "qk_effective_rank_groups",
-    "qk_factors_from_weights",
-    "qk_symmetry_fraction",
-    "quiver_path_core",
-    "quiver_path_invariants",
-    "rank_matched_z_from_quadratic",
-    "recombine_exact_chunks",
-    "reconstruct_tucker_weights",
-    "relu2_functional_phi",
-    "relu2_gauge_invariant_gnorm",
-    "relu2_gauge_scales",
-    "relu2_noether_residual",
-    "resolvent_holomorphy_audit",
-    "run_merge_plan",
-    "scan_bus_coupling",
-    "scan_checkpoint_recurrence",
-    "scan_checkpoint_scry",
-    "scan_hf_recurrence",
-    "scan_loom_recurrence",
-    "scan_remote_attention_kingdom",
-    "select_dpo_dial_keys",
-    "serialize_fingerprint",
-    "spearman_corr",
+    "partition_distant_chunks", "partition_head_controls", "partition_so2_channels_from_w_chan",
+    "peeled_whitened_basis", "positive_laplace_depth_kernel", "prepare_centered_wu",
+    "project_cartridge_onto_basis", "project_ov_operator", "qk_effective_rank_groups",
+    "qk_factors_from_weights", "qk_symmetry_fraction", "quiver_path_core", "quiver_path_invariants",
+    "rank_matched_z_from_quadratic", "recombine_exact_chunks", "reconstruct_tucker_weights",
+    "relu2_functional_phi", "relu2_gauge_invariant_gnorm", "relu2_gauge_scales",
+    "relu2_noether_residual", "resolvent_holomorphy_audit", "run_merge_plan",
+    "scan_bus_coupling", "scan_checkpoint_recurrence", "scan_checkpoint_scry",
+    "scan_hf_recurrence", "scan_loom_recurrence", "scan_remote_attention_kingdom",
+    "select_dpo_dial_keys", "serialize_fingerprint", "shortlist_exclusive_novelty", "spearman_corr",
     "species_thresholds_z",
     "spectral_vendi_rank",
     "static_cliff_team",
@@ -365,4 +348,13 @@ __all__ = [
     "verify_conjugation_invariance",
     "watch_training_run",
     "weber_fechner_surge",
+    "cartridge_output_subspace", "classify_organ", "compact_watch_diff", "composed_ov_input_subspace",
+    "differential_rollback_scores", "evaluate_timing_predictor", "full_block_read_subspace",
+    "gate_geometry_alarms", "head_operator_diff", "lowrank_rollback_np", "mag_matched_shuffle_mask",
+    "mask_trajectory_forensics", "matrix_diff_spectrum", "mean_squared_principal_cosine",
+    "paper_eq8_init_logits", "predict_cartridge_timing_subspace", "projected_rollback_np",
+    "random_subspace_rollback_np", "rollback_budget_audit", "select_topk_delete_mask",
+    "shapley_pass_attribution", "so2_angle_shift_wchan", "sparse_deletion_spectrum",
+    "summarize_checkpoint_diff", "swiglu_diff_summary", "swiglu_stein_inhibition_scores",
+    "token_subspace_diff",
 ]

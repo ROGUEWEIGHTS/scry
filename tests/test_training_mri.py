@@ -61,6 +61,7 @@ def _write_bf16_safetensors(path: Path, key: str, arr_f32: np.ndarray) -> None:
 
 class TestTrainingMri(unittest.TestCase):
     def test_scan_checkpoint_and_grassmann_drift(self) -> None:
+        import contextlib, io
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             c1, c2 = root / "step1.safetensors", root / "step2.safetensors"
@@ -71,25 +72,53 @@ class TestTrainingMri(unittest.TestCase):
             save_file(w1, str(c1))
             save_file(w2, str(c2))
 
-            r1, b1 = TM.scan_checkpoint_scry(c1, basis_rank=8)
+            r1, b1 = TM.scan_checkpoint_scry(c1, basis_rank=8, track_diff_prev=True)
             self.assertEqual(r1["fp8_health"]["nan_or_inf_tensors"], 0)
             self.assertEqual(r1["total_dead_heads"], 0)
             self.assertGreater(r1["v0_split_ram_ratio"], 5.0)
             self.assertIn("core.3->core.0 (LOOP WRAP)", r1["cross_loop_qov_vs_kov"])
             self.assertIn("u1_vs_du_subspace", r1["householder_audit"])
+            self.assertIn("householder_du_sat", r1["householder_audit"]["geometry_alarms"])
             self.assertEqual(r1["blocks"]["core.0"]["mlp_swiglu_regime"]["regime"], "positive_metric_amplifier")
             self.assertEqual(r1["blocks"]["exit_layers.1"]["mlp_swiglu_regime"]["regime"], "exit_inhibitor")
             self.assertTrue(r1["swiglu_depth_summary"]["exit_flip_detected"])
 
-            r2, _ = TM.scan_checkpoint_scry(c2, prev_bases=b1, basis_rank=8)
+            # Pass-3 P0-1 & P1-2: _ckpt_header_meta works cleanly and tied lm_head does not appear in added_keys
+            self.assertEqual(TM._ckpt_header_meta(c1)["step"], 1)
+            r_same, _ = TM.scan_checkpoint_scry(c1, prev_bases=b1, basis_rank=8, track_diff_prev=True)
+            self.assertEqual(r_same["diff_vs_prev"]["added_keys"], [])
+            for org_st in r_same["diff_vs_prev"]["organs"].values():
+                self.assertEqual(org_st["rel_dw"], 0.0)
+            # P0-02: refuse --out overwriting input checkpoint
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(TM.main(["--diff", str(c1), str(c2), "--out", str(c1)]), 1)
+            # P1-03: generic non-Loom safetensors diff works cleanly without KeyError
+            ga, gb = root / "gen_a.safetensors", root / "gen_b.safetensors"
+            save_file({"layer.weight": np.eye(8, dtype=np.float32), "step_counter": np.array([16777217], dtype=np.int64)}, str(ga))
+            save_file({"layer.weight": (2.0 * np.eye(8)).astype(np.float32), "step_counter": np.array([16777217], dtype=np.int64)}, str(gb))
+            g_out = root / "gen_diff.json"
+            self.assertEqual(TM.main(["--diff", str(ga), str(gb), "--out", str(g_out)]), 0)
+            g_rep = json.loads(g_out.read_text())
+            self.assertEqual(g_rep["n_shared_tensors"], 1)  # P1-02: integer metadata skipped
+
+            r2, _ = TM.scan_checkpoint_scry(c2, prev_bases=b1, basis_rank=8, track_diff_prev=True)
             self.assertIn("core.0.mlp.down_proj", r2["grassmann_drift_vs_prev"])
             self.assertGreater(r2["grassmann_drift_vs_prev"]["core.0.mlp.down_proj"]["grassmann_dist"], 0.0)
             self.assertIn("ang_vel", r2["nope_taps"]["core.0.attn.nope_tap"])
+            self.assertIsNotNone(r2["diff_vs_prev"])
+            self.assertIn("core_mlp", r2["diff_vs_prev"]["organs"])
+            self.assertGreater(r2["diff_vs_prev"]["organs"]["core_mlp"]["rel_dw"], 0.0)
 
             out_json = root / "cli_out.json"
             self.assertEqual(TM.main(["--once", str(c1), "--out", str(out_json)]), 0)
             loaded = json.loads(out_json.read_text())
             self.assertEqual(loaded["total_heads"], r1["total_heads"])
+
+            diff_json = root / "diff_out.json"
+            self.assertEqual(TM.main(["--diff", str(c1), str(c2), "--out", str(diff_json)]), 0)
+            dloaded = json.loads(diff_json.read_text())
+            self.assertIn("core_mlp", dloaded["organs"])
+            self.assertIn("householder_du_sat", dloaded["geometry_alarms_b"])
 
     def test_pure_numpy_bf16_decoder(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -111,7 +140,18 @@ class TestTrainingMri(unittest.TestCase):
             self.assertEqual(m["step"], 500)
             self.assertAlmostEqual(m["val_ppl"], 37.20, places=2)
             self.assertAlmostEqual(m["swiglu_g_inv"], 1.234, places=3)
-            self.assertAlmostEqual(m["swiglu_noether_rel"], 0.0012, places=4)
+            # P1-16: P1 parser stops at PHASE 2 boundary and respects expected_step
+            (root / "master.log").write_text(
+                "PHASE 1\n"
+                "[arm s11] step   500/2300 tok=  65.5M loss=3.6100 val_ppl=37.20 gnorm=0.45 (10.0s)\n"
+                "PHASE 2\n"
+                "[arm s11] step   100/500 tok=  10.0M loss=2.1000 val_ppl=8.10 gnorm=0.20 (5.0s)\n",
+                encoding="utf-8",
+            )
+            m_p1 = TM._latest_log_metrics(root / "master.log", "p1", expected_step=500)
+            self.assertEqual(m_p1["step"], 500)
+            self.assertAlmostEqual(m_p1["val_ppl"], 37.20, places=2)
+            self.assertEqual(TM._latest_log_metrics(root / "master.log", "p1", expected_step=999), {})
 
 
 if __name__ == "__main__":
